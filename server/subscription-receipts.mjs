@@ -12,6 +12,7 @@ function billingMonth(value) {
 export function subscriptionReceipts(api, db) {
   api.get('/subscription/receipts', async (req, res) => {
     requireRole(req, 'owner');
+    if (req.user.demo_store) reject(403, 'Subscription payments are unavailable in the demo.');
     const page = integer(req.query.page ?? 1, 'Page', 1, 10000);
     const records = await db.all('SELECT ' + columns + ' FROM subscription_receipts r WHERE r.store_id = ? ORDER BY r.billing_month DESC LIMIT ? OFFSET ?',
       [req.user.store_id, 41, (page - 1) * 40]);
@@ -19,6 +20,7 @@ export function subscriptionReceipts(api, db) {
   });
   api.post('/subscription/receipts', async (req, res) => {
     requireRole(req, 'owner');
+    if (req.user.demo_store) reject(403, 'Subscription payments are unavailable in the demo.');
     const month = billingMonth(req.body.billing_month);
     const upload = decodeUpload(req.body.receipt, { pdf: true, limit: receiptLimit });
     const store = req.user.store_id;

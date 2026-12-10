@@ -167,6 +167,20 @@ pub(super) fn click(event: Event) {
         }
         "retry" => reload(),
         "cart" => { if let Some(cart) = super::element("cart") { cart.scroll_into_view(); focus("cart"); } }
+        "open-demo-mart" | "return-platform" => {
+            if state(|state| state.busy) { return; }
+            change(|state| state.busy = true);
+            let enter = action == "open-demo-mart";
+            spawn_local(async move {
+                let path = if enter { "/api/platform/demo" } else { "/api/demo/return" };
+                let result = api("POST", path, json!({})).await;
+                change(|state| state.busy = false);
+                match result {
+                    Ok(user) => switch_session(user, if enter { "pos" } else { "platform" }),
+                    Err(error) => failed(error),
+                }
+            });
+        }
         "customer-lookup" => lookup_customers(String::new(), 1),
         "lookup-page" => lookup_customers(state(|state| state.lookup_q.clone()), value.parse().unwrap_or(1)),
         "choose-customer" => {
@@ -319,7 +333,7 @@ fn prepare(action: &str, body: &mut Value) -> Result<(), &'static str> {
             body["notes"] = body["quote_note"].clone();
             body["discount"] = state(|state| state.bill_discount.payload());
             body["items"] = state(|state| Value::Array(state.cart.iter().map(|line| json!({
-                "product_id": s(&line.product, "id"), "batch_id": s(&line.batch, "id"), "quantity": line.quantity, "discount": line.discount.payload()
+                "product_id": s(&line.product, "id"), "batch_id": s(&line.batch, "id"), "unit_cents": line.unit_price(false), "quantity": line.quantity, "discount": line.discount.payload()
             })).collect()));
         }
         "purchase" => {

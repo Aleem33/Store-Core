@@ -29,7 +29,7 @@ pub(super) fn request_batch(product: Value, replace: Option<u32>) {
                 if !state(|state| state.batch_request == request_id) { return; }
                 let mut list = String::new();
                 for batch in choices {
-                    let label = format!("Batch {} · {} available", s(batch, "lot"), n(batch, "available"));
+                    let label = format!("Batch {} · {} available · {} each", s(batch, "lot"), n(batch, "available"), money(n(batch, "sale_cents")));
                     let expiry = if s(batch, "expiry").is_empty() { "No expiry recorded".to_owned() }
                         else { format!("Expires {}", display_date(s(batch, "expiry"))) };
                     list += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div>{}</div>"#,
@@ -132,7 +132,7 @@ pub(super) fn refresh_totals() {
         if let Some(action) = element("cart-float") { action.set_text_content(Some(&ui::cart_button_label(state))); }
         for line in &state.cart {
             if let Some(price) = element(&format!("cart-line-{}", line.key)) {
-                price.set_text_content(Some(&ui::cart_line_amount(line)));
+                price.set_text_content(Some(&ui::cart_line_amount(line, state.selected() == "quote")));
             }
         }
     });

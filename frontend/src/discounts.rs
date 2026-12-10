@@ -35,11 +35,11 @@ pub(super) struct Totals {
     pub bill: i64,
     pub due: i64,
 }
-pub(super) fn totals(cart: &[SaleItem], bill: &Draft) -> Option<Totals> {
+pub(super) fn totals(cart: &[SaleItem], bill: &Draft, quote: bool) -> Option<Totals> {
     let mut subtotal = 0i64;
     let mut line = 0;
     for item in cart {
-        let gross = n(&item.product, "price_cents").checked_mul(item.quantity)?;
+        let gross = item.unit_price(quote).checked_mul(item.quantity)?;
         subtotal = subtotal.checked_add(gross)?;
         if subtotal > 99_999_999_999 { return None; }
         line += item.discount.cents_off(gross)?;

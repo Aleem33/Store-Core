@@ -132,3 +132,9 @@ CREATE TABLE IF NOT EXISTS subscription_receipts (
   FOREIGN KEY (store_id) REFERENCES stores(id),
   FOREIGN KEY (reviewed_by) REFERENCES users(id)
 );
+
+CREATE TABLE IF NOT EXISTS batch_prices (
+  batch_id VARCHAR(36) PRIMARY KEY,
+  sale_cents BIGINT NOT NULL,
+  FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE
+);

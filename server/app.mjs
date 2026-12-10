@@ -5,6 +5,7 @@ import { openDatabase } from './db.mjs';
 import { administration } from './administration.mjs';
 import { documents } from './documents.mjs';
 import { removeDemoStores } from './deletion.mjs';
+import { seedDemoMart } from './demo-mart.mjs';
 import { subscriptionReceipts } from './subscription-receipts.mjs';
 import { quotations } from './selling.mjs';
 import { retail } from './retail.mjs';
@@ -26,6 +27,7 @@ export async function createApp(config = process.env) {
   try {
     await provisionOwner(db, config);
     await removeDemoStores(db);
+    await seedDemoMart(db, timeZone);
   }
   catch (error) { await db.close(); throw error; }
   const app = express();
@@ -72,6 +74,8 @@ export async function createApp(config = process.env) {
     if (req.user.must_change) reject(403, 'Change your temporary password to continue.');
     next();
   });
+  api.post('/platform/demo', (req, res) => auth.startDemo(req, res));
+  api.post('/demo/return', auth.returnFromDemo);
   administration(api, db);
   subscriptionReceipts(api, db);
   api.use((req, _res, next) => {

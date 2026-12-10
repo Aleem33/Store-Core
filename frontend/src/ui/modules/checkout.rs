@@ -3,10 +3,10 @@ use super::*;
 pub(crate) fn cart_total(state: &State) -> Option<discounts::Totals> {
     let quote = state.selected() == "quote";
     if state.cart.is_empty() || state.cart.iter().any(|line| line.quantity < 1 || line.quantity > line.limit(quote)) { return None; }
-    discounts::totals(&state.cart, &state.bill_discount)
+    discounts::totals(&state.cart, &state.bill_discount, quote)
 }
-pub(crate) fn cart_line_amount(line: &SaleItem) -> String {
-    let gross = n(&line.product, "price_cents").checked_mul(line.quantity).filter(|value| *value >= 0);
+pub(crate) fn cart_line_amount(line: &SaleItem, quote: bool) -> String {
+    let gross = line.unit_price(quote).checked_mul(line.quantity).filter(|value| *value >= 0);
     gross.and_then(|gross| line.discount.cents_off(gross).map(|off| money(gross - off))).unwrap_or_else(|| "—".into())
 }
 pub(crate) fn cart_button_label(state: &State) -> String {
@@ -44,7 +44,7 @@ fn cart_row(item: &SaleItem, quote: bool) -> String {
       <div class="line-controls"><div class="stepper"><button type="button" data-act="minus-sale" data-value="{}" aria-label="Decrease {} quantity">−</button>
       <input type="number" name="quantity" data-cart-field="{}" inputmode="numeric" min="1" max="{}" step="1" aria-label="Quantity for {}" value="{}">
       <button type="button" data-act="plus-sale" data-value="{}" aria-label="Increase {} quantity">+</button></div>{}</div></div>"#,
-      esc(name), money(n(&item.product, "price_cents")), key, cart_line_amount(item), batch,
+      esc(name), money(item.unit_price(quote)), key, cart_line_amount(item, quote), batch,
       key, esc(name), key, item.limit(quote), esc(name), if item.quantity > 0 { item.quantity.to_string() } else { String::new() },
       key, esc(name), discount_fields("Product discount", &item.discount, &key))
 }

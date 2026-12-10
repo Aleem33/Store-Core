@@ -15,6 +15,7 @@ export function readCart(value, useBatches = false) {
   const items = value.map(item => ({
     product: id(item?.product_id, 'Product'), quantity: integer(item?.quantity, 'Quantity', 1),
     batch: useBatches && item.batch_id ? id(item.batch_id, 'Batch') : null,
+    expectedUnit: useBatches && item.unit_cents != null ? integer(item.unit_cents, 'Displayed unit price', 0, 99_999_999_999) : null,
     discount: readDiscount(item.discount)
   }));
   if (useBatches && new Set(items.map(item => item.product + ':' + (item.batch || ''))).size !== items.length) {
@@ -30,19 +31,20 @@ function discountAmount(amount, { mode, value }) {
   if (value > amount) reject(400, 'A fixed discount cannot exceed its subtotal.');
   return value;
 }
-export async function priceCart(tx, store, items, billDiscount) {
+export async function priceCart(tx, store, items, billDiscount, allocate) {
   const products = [];
   let subtotal = 0;
   let lineDiscount = 0;
   for (const item of items) {
     const product = selectRow(await tx.one('SELECT id, name, price_cents FROM products WHERE id = ? AND store_id = ? AND enabled = 1', [item.product, store]), 'Active product');
     const unit = Number(product.price_cents);
-    const gross = unit * item.quantity;
+    const allocations = allocate ? await allocate(item, product) : [];
+    const gross = allocate ? allocations.reduce((sum, line) => sum + line.unit * line.quantity, 0) : unit * item.quantity;
     subtotal += gross;
     if (!Number.isSafeInteger(subtotal) || subtotal > 99_999_999_999) reject(400, 'Document total exceeds supported limits.');
     const itemDiscount = discountAmount(gross, item.discount);
     lineDiscount += itemDiscount;
-    products.push({ ...item, name: product.name, unit, gross, itemDiscount, discount: itemDiscount, net: gross - itemDiscount });
+    products.push({ ...item, allocations, name: product.name, unit, gross, itemDiscount, discount: itemDiscount, net: gross - itemDiscount });
   }
   const afterLine = subtotal - lineDiscount;
   const bill = discountAmount(afterLine, billDiscount);

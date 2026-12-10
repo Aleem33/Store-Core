@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { requireAccess } from './auth.mjs';
 import { balance, ledger, mutateStore, now } from './store.mjs';
+import { saveBatchPrice } from './batch-prices.mjs';
 import { receiptPreferences } from './receipt-preferences.mjs';
 import { authorizeDocument, documentDetails, findCustomer, portion, priceCart, readCart, readDiscount } from './selling.mjs';
 import { choice, date, field, id, integer, money, pageOf, reject, selectRow } from './validation.mjs';
@@ -11,9 +12,9 @@ const permission = kind => kind.startsWith('sale') ? 'sales' : 'purchases';
 const size = 40;
 
 async function sellableBatches(db, store, product, today, batch = null) {
-  const scope = 'SELECT id, lot, expiry, available FROM batches WHERE store_id = ? AND product_id = ? AND available > 0 AND (expiry IS NULL OR expiry >= ?)';
-  const order = ' ORDER BY CASE WHEN expiry IS NULL THEN 1 ELSE 0 END, expiry, received, id';
-  return db.all(scope + (batch ? ' AND id = ?' : '') + order, batch ? [store, product, today, batch] : [store, product, today]);
+  const scope = 'SELECT b.id, b.lot, b.expiry, b.available, COALESCE(bp.sale_cents, p.price_cents) AS sale_cents FROM batches b JOIN products p ON p.id = b.product_id LEFT JOIN batch_prices bp ON bp.batch_id = b.id WHERE b.store_id = ? AND b.product_id = ? AND b.available > 0 AND (b.expiry IS NULL OR b.expiry >= ?)';
+  const order = ' ORDER BY CASE WHEN expiry IS NULL THEN 1 ELSE 0 END, expiry, received, b.id';
+  return db.all(scope + (batch ? ' AND b.id = ?' : '') + order, batch ? [store, product, today, batch] : [store, product, today]);
 }
 function lines(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 100) reject(400, 'Add between 1 and 100 items.');
@@ -90,31 +91,39 @@ export function documents(api, db) {
     const tendered = body.paid === '' || body.paid == null ? null : money(body.paid, 'Amount paid');
     res.status(201).json(await mutateStore(db, req, async (tx, store) => {
       const customer = customerId ? await findCustomer(tx, store, customerId) : null;
-      const priced = await priceCart(tx, store, input, discount);
+      const priced = await priceCart(tx, store, input, discount, async (item, product) => {
+        const batches = await sellableBatches(tx, store, item.product, req.user.today, item.batch);
+        if (item.batch && batches.length && item.expectedUnit != null && Number(batches[0].sale_cents) !== item.expectedUnit) {
+          reject(409, 'The batch price for ' + product.name + ' has changed. Select the batch again to use the current price.');
+        }
+        const allocations = [];
+        let remaining = item.quantity;
+        for (const batch of batches) {
+          const quantity = Math.min(remaining, batch.available);
+          await tx.run('UPDATE batches SET available = available - ? WHERE id = ?', [quantity, batch.id]);
+          allocations.push({ batch: batch.id, product: item.product, name: product.name, unit: Number(batch.sale_cents), quantity });
+          remaining -= quantity;
+          if (!remaining) break;
+        }
+        if (remaining) reject(409, item.batch
+          ? 'The selected batch no longer has enough sellable stock for ' + product.name + '. Choose a different batch or quantity.'
+          : 'There is not enough sellable stock for ' + product.name + '.');
+        return allocations;
+      });
+      const allocated = priced.products.flatMap(item => {
+        let cumulative = 0;
+        return item.allocations.map(line => {
+          const before = portion(item.discount, cumulative, item.gross);
+          cumulative += line.unit * line.quantity;
+          return { ...line, discount: portion(item.discount, cumulative, item.gross) - before };
+        });
+      });
       const paid = tendered ?? priced.total;
       if (paid > priced.total) reject(400, 'The amount paid cannot exceed the bill total.');
       const outstanding = priced.total - paid;
       if (outstanding && !customer) reject(400, 'Select a registered customer to record a credit sale.');
       const account = paid ? id(body.account_id, 'Payment account') : null;
       if (account) await balance(tx, store, account);
-      const allocated = [];
-      for (const item of priced.products) {
-        const batches = await sellableBatches(tx, store, item.product, req.user.today, item.batch);
-        if (item.batch && (batches[0]?.available ?? 0) < item.quantity) {
-          reject(409, 'The selected batch no longer has enough sellable stock for ' + item.name + '. Choose a different batch or quantity.');
-        }
-        let filled = 0;
-        for (const batch of batches) {
-          const quantity = Math.min(item.quantity - filled, batch.available);
-          const after = filled + quantity;
-          const discount = portion(item.discount, after, item.quantity) - portion(item.discount, filled, item.quantity);
-          await tx.run('UPDATE batches SET available = available - ? WHERE id = ?', [quantity, batch.id]);
-          allocated.push({ batch: batch.id, product: item.product, name: item.name, unit: item.unit, quantity, discount });
-          filled = after;
-          if (filled === item.quantity) break;
-        }
-        if (filled < item.quantity) reject(409, 'There is not enough sellable stock for ' + item.name + '.');
-      }
       const document = await recordDoc(tx, { kind: 'sale', store, contact: customer?.name || contact,
         total: priced.total, outstanding, account, source: null, user: req.user.id, lines: allocated,
         totals: { ...priced, customer: customerId, paid, credit: 0 } });
@@ -127,7 +136,8 @@ export function documents(api, db) {
     const body = req.body;
     const input = lines(body.items).map(item => ({
       product: id(item.product_id, 'Product'), quantity: integer(item.quantity, 'Quantity', 1),
-      unit: money(item.unit_cost, 'Unit cost'), lot: field(item.lot, 'Batch or lot number', 100),
+      unit: money(item.unit_cost, 'Unit cost'),
+      sale: item.sale_price == null || item.sale_price === '' ? null : money(item.sale_price, 'Batch sale price'), lot: field(item.lot, 'Batch or lot number', 100),
       expiry: date(item.expiry, 'Batch expiry', false)
     }));
     const amount = total(input);
@@ -141,6 +151,7 @@ export function documents(api, db) {
         item.name = product.name;
         await tx.run('INSERT INTO batches VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
           [item.batch, store, item.product, item.lot, item.expiry, item.unit, item.quantity, now()]);
+        await saveBatchPrice(tx, item.batch, item.sale ?? Number(product.price_cents));
       }
       const document = await recordDoc(tx, { kind: 'purchase', store, contact, total: amount, outstanding: account ? 0 : amount, account, source: null, user: req.user.id, lines: input });
       if (account) await ledger(tx, store, account, -amount, 'purchase', document.reference, document.id, req.user.id);

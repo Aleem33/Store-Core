@@ -166,9 +166,11 @@ pub(crate) fn render(state: &State) -> String {
     if state.user.is_null() { return login(state); }
     if state.required_password() { return forced_password(state); }
     let (title, summary, actions) = page_title(state);
-    let notice = if state.locked() {
-        r#"<div class="notice danger" role="status">This store’s subscription is inactive. Contact your administrator to restore access.</div>"#
-    } else { "" };
+    let notice = if state.user["demo_store"] == true {
+        format!(r#"<div class="notice success checkout-notice"><strong>Demo Super Mart</strong>{}</div>"#, button("Return to platform", "return-platform", "", "btn small"))
+    } else if state.locked() {
+        r#"<div class="notice danger" role="status">This store’s subscription is inactive. Contact your administrator to restore access.</div>"#.into()
+    } else { String::new() };
     let body = if !state.problem.is_empty() {
         format!(r#"<section class="panel"><p class="notice danger" role="alert">{}</p>{}</section>"#, esc(&state.problem), button("Try again", "retry", "", "btn"))
     } else if state.loading && state.data.is_null() {

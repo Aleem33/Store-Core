@@ -41,7 +41,9 @@ fn catalog(state: &State, is_pos: bool) -> String {
         let category = val(row, "category");
         let accent = s(row, "name").chars().flat_map(char::to_uppercase).next().unwrap_or('•');
         let item_id = val(row, "id");
-        let price = if is_pos { money(n(row, "price_cents")) } else { format!("{} in stock", quantity) };
+        let price = if is_pos && state.selected() == "quote" { money(n(row, "price_cents")) }
+            else if is_pos { "Priced by batch".into() }
+            else { format!("{} in stock", quantity) };
         let caption = if is_pos { if quantity > 0 { format!("{} in stock", quantity) } else { "Out of stock".into() } } else { val(row, "sku") };
         let action = if is_pos { "add-sale" } else { "purchase-item" };
         cards += &format!(r#"<button type="button" class="catalog-card" data-act="{}" data-value="{}"{}><span class="catalog-letter" aria-hidden="true">{}</span><span class="catalog-info"><small>{}</small><strong>{}</strong><span>{}</span></span><span class="catalog-price"><strong>{}</strong><span class="add-mark" aria-hidden="true">+</span></span></button>"#,
@@ -51,15 +53,15 @@ fn catalog(state: &State, is_pos: bool) -> String {
         empty(if state.query.is_empty() { "No products yet" } else { "No matching products" },
             if state.query.is_empty() { "Add products to your inventory to start." } else { "Try a product name, SKU or barcode." })
     } else { format!(r#"<div class="catalog-grid">{}</div>"#, cards) };
-    let hint = if is_pos { "Type a barcode and press Search to add an exact match." } else { "" };
+    let hint = if is_pos { "Scan a barcode or press Enter after typing it." } else { "" };
     block(if is_pos { "Product catalog" } else { "Find products" }, hint,
         &(search(state, "Name, SKU or barcode", is_pos) + &body + &pager(state)))
 }
 fn receiving(state: &State) -> String {
     let mut positions = String::new();
     for (index, line) in state.purchase.iter().enumerate() {
-        positions += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{} units · Batch {} · PKR {} each</small></div>{}</div>"#,
-            val(&line.product, "name"), val(&line.fields, "quantity"), val(&line.fields, "lot"), val(&line.fields, "unit_cost"),
+        positions += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{} units · Batch {} · Cost PKR {} · Sale PKR {} each</small></div>{}</div>"#,
+            val(&line.product, "name"), val(&line.fields, "quantity"), val(&line.fields, "lot"), val(&line.fields, "unit_cost"), val(&line.fields, "sale_price"),
             button("Remove", "remove-receive", &index.to_string(), "btn small"));
     }
     if positions.is_empty() { positions = empty("No items added", "Choose products and enter their batch details."); }
@@ -74,5 +76,6 @@ fn account(state: &State) -> String {
         val(&state.user, "name"), val(&state.user, "email"), button("Sign out", "logout", "", "btn"));
     let password = form("password", "", &password_fields(), "Save password");
     let profile = if state.available("receipt-settings") { signout + &route_button("Receipt settings", "receipt-settings", "btn") } else { signout };
-    block("Your profile", "", &profile) + &block("Change password", "", &password)
+    let profile = block("Your profile", "", &profile);
+    if state.user["demo_store"] == true { profile } else { profile + &block("Change password", "", &password) }
 }

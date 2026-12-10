@@ -62,7 +62,7 @@ test('monthly payment proof, JPG aliases, selected batches, and confirmed store 
   const product = await north('/api/products', 'POST', { name: 'Tea', price: '100', barcode: '123456789', reorder_level: 0 }, 201);
   const invoice = await north('/api/purchases', 'POST', { contact: 'Distributor', items: [
     { product_id: product.id, quantity: 2, unit_cost: '50', lot: 'EARLY', expiry: '2090-01-01' },
-    { product_id: product.id, quantity: 6, unit_cost: '50', lot: 'LATER', expiry: '2091-01-01' },
+    { product_id: product.id, quantity: 6, unit_cost: '65', sale_price: '120', lot: 'LATER', expiry: '2091-01-01' },
     { product_id: product.id, quantity: 50, unit_cost: '50', lot: 'EXPIRED', expiry: '2000-01-01' }
   ] }, 201);
   const batches = (await north('/api/products/' + product.id + '/sale-batches')).items;
@@ -74,10 +74,16 @@ test('monthly payment proof, JPG aliases, selected batches, and confirmed store 
     { product_id: product.id, batch_id: batches[0].id, quantity: 1, discount: { mode: 'percent', value: '10' } },
     { product_id: product.id, batch_id: batches[1].id, quantity: 3, discount: { mode: 'pkr', value: '15' } }
   ], discount: { mode: 'pkr', value: '5' } }, 201);
-  assert.equal(sale.total_cents, 37000);
+  assert.equal(sale.total_cents, 43000);
   assert.deepEqual(sale.print, { paper: 'thermal58', auto_print: true });
   const details = await north('/api/documents/' + sale.id);
   assert.equal(details.items.find(item => item.lot === 'LATER').quantity, 3);
+  assert.equal(details.items.find(item => item.lot === 'LATER').unit_cents, 12000);
+  const originalCost = (await north('/api/documents/' + invoice.id)).items.find(item => item.lot === 'LATER');
+  assert.equal(originalCost.unit_cents, 6500);
+  await north('/api/batches/' + batches[1].id, 'PUT', { lot: 'LATER', expiry: '2091-01-01', sale_price: '130' });
+  await north('/api/sales', 'POST', { account_id: cash.id, items: [{ product_id: product.id, batch_id: batches[1].id, quantity: 1, unit_cents: 12000 }] }, 409);
+  assert.equal((await north('/api/documents/' + sale.id)).items.find(item => item.lot === 'LATER').unit_cents, 12000);
   await north('/api/customers/' + customer.id + '/payments', 'POST', { account_id: cash.id, amount: '25' }, 201);
   await north('/api/documents/' + sale.id + '/return', 'POST', { items: [{ line_id: details.items[0].id, quantity: 1 }] }, 201);
   await north('/api/quotations', 'POST', { customer_id: customer.id, items: [{ product_id: product.id, quantity: 5 }] }, 201);

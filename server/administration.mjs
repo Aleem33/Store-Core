@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { hashPassword, requireRole, resetPassword } from './auth.mjs';
+import { demoStore } from './demo-accounts.mjs';
 import { deleteStore } from './deletion.mjs';
 import { decodeUpload } from './uploads.mjs';
 import { choice, date, email, field, id, money, normalizePermissions, pageOf, integer, reject, selectRow } from './validation.mjs';
@@ -13,7 +14,7 @@ export function administration(api, db) {
   api.get('/platform/stores', async (req, res) => {
     requireRole(req, 'platform');
     const page = integer(req.query.page ?? '1', 'Page', 1, 10000);
-    const rows = await db.all("SELECT s.*, u.id AS owner_id, u.name AS owner_name, u.email AS owner_email FROM stores s JOIN users u ON u.store_id = s.id AND u.role = 'owner' ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?", [41, (page - 1) * 40]);
+    const rows = await db.all("SELECT s.*, u.id AS owner_id, u.name AS owner_name, u.email AS owner_email FROM stores s JOIN users u ON u.store_id = s.id AND u.role = 'owner' WHERE s.id <> ? ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?", [demoStore, 41, (page - 1) * 40]);
     res.json(pageOf(rows, page, 40));
   });
   api.post('/platform/stores', async (req, res) => {
@@ -37,6 +38,7 @@ export function administration(api, db) {
   api.put('/platform/stores/:id', async (req, res) => {
     requireRole(req, 'platform');
     const storeId = id(req.params.id);
+    if (storeId.toLowerCase() === demoStore) reject(403, 'Demo access is managed from Stores.');
     const body = req.body;
     const name = field(body.name, 'Store name');
     const expiry = date(body.expiry, 'Expiry date');
@@ -51,6 +53,7 @@ export function administration(api, db) {
   api.post('/platform/stores/:id/reset', async (req, res) => {
     requireRole(req, 'platform');
     const storeId = id(req.params.id);
+    if (storeId.toLowerCase() === demoStore) reject(403, 'Demo access is managed from Stores.');
     const hash = await hashPassword(req.body.password);
     await db.transaction(async tx => {
       const owner = selectRow(await tx.one("SELECT id FROM users WHERE store_id = ? AND role = 'owner'" + tx.lock, [storeId]), 'Store owner');
@@ -60,7 +63,9 @@ export function administration(api, db) {
   });
   api.delete('/platform/stores/:id', async (req, res) => {
     requireRole(req, 'platform');
-    res.json(await deleteStore(db, id(req.params.id), req.body.confirmation));
+    const storeId = id(req.params.id);
+    if (storeId.toLowerCase() === demoStore) reject(403, 'Demo access is managed from Stores.');
+    res.json(await deleteStore(db, storeId, req.body.confirmation));
   });
   api.get('/platform/payment', async (req, res) => {
     requireRole(req, 'platform');
@@ -81,10 +86,11 @@ export function administration(api, db) {
   });
   api.get('/subscription', async (req, res) => {
     requireRole(req, 'owner');
+    if (req.user.demo_store) reject(403, 'Subscription payments are unavailable in the demo.');
     res.json({ ...req.user.subscription, ...await payment(db) });
   });
   api.get('/payment-qr', async (req, res) => {
-    if (!['owner', 'platform'].includes(req.user.role)) reject(403, 'You do not have access to payment details.');
+    if (req.user.demo_store || !['owner', 'platform'].includes(req.user.role)) reject(403, 'You do not have access to payment details.');
     const row = await db.one('SELECT qr FROM payment_settings WHERE id = 1');
     if (!row?.qr) reject(404, 'Payment QR has not been set.');
     const separator = row.qr.indexOf(',');

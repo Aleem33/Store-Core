@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { saveBatchPrice } from './batch-prices.mjs';
 import { requireAccess } from './auth.mjs';
 import { choice, date, field, id, integer, money, pageOf, reject, selectRow, todayAt } from './validation.mjs';
 
@@ -138,7 +139,7 @@ export function inventoryAndFinance(api, db, timeZone) {
       condition += " AND (LOWER(p.name) LIKE ? ESCAPE '!' OR LOWER(b.lot) LIKE ? ESCAPE '!')";
       params.push(match, match);
     }
-    const rows = await db.all('SELECT b.*, p.name AS product_name FROM batches b JOIN products p ON b.product_id = p.id WHERE b.store_id = ?' + condition + ' ORDER BY b.received DESC, b.id LIMIT ? OFFSET ?', [...params, size + 1, (list - 1) * size]);
+    const rows = await db.all('SELECT b.*, p.name AS product_name, COALESCE(bp.sale_cents, p.price_cents) AS sale_cents FROM batches b JOIN products p ON b.product_id = p.id LEFT JOIN batch_prices bp ON bp.batch_id = b.id WHERE b.store_id = ?' + condition + ' ORDER BY b.received DESC, b.id LIMIT ? OFFSET ?', [...params, size + 1, (list - 1) * size]);
     res.json(pageOf(rows, list, size));
   });
   api.get('/batches/:id/events', async (req, res) => {
@@ -154,6 +155,7 @@ export function inventoryAndFinance(api, db, timeZone) {
     const batch = id(req.params.id);
     const lot = field(req.body.lot, 'Batch or lot number', 100);
     const expiry = date(req.body.expiry, 'Expiry date', false);
+    const sale = req.body.sale_price == null || req.body.sale_price === '' ? null : money(req.body.sale_price, 'Batch sale price');
     const delta = integer(req.body.delta === '' ? 0 : req.body.delta ?? 0, 'Stock adjustment', -1_000_000, 1_000_000);
     const reason = field(req.body.reason, 'Adjustment reason', 200, delta !== 0);
     res.json(await mutateStore(db, req, async (tx, store) => {
@@ -161,6 +163,7 @@ export function inventoryAndFinance(api, db, timeZone) {
       const available = row.available + delta;
       if (available < 0 || available > 10_000_000) reject(409, 'This adjustment would put stock outside the supported range.');
       await tx.run('UPDATE batches SET lot = ?, expiry = ?, available = ? WHERE id = ? AND store_id = ?', [lot, expiry, available, batch, store]);
+      if (sale != null) await saveBatchPrice(tx, batch, sale);
       if (delta) await tx.run('INSERT INTO stock_events VALUES (?, ?, ?, ?, ?, ?, ?)', [randomUUID(), store, batch, delta, reason, now(), req.user.id]);
       return { ok: true };
     }));

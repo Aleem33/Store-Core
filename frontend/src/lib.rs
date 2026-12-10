@@ -41,6 +41,10 @@ struct SaleItem {
     discount: discounts::Draft,
 }
 impl SaleItem {
+    fn unit_price(&self, quote: bool) -> i64 {
+        if quote || self.batch["sale_cents"].is_null() { n(&self.product, "price_cents") }
+        else { n(&self.batch, "sale_cents") }
+    }
     fn limit(&self, quote: bool) -> i64 {
         if quote { 1_000_000 } else { n(&self.batch, "available").min(1_000_000) }
     }
@@ -114,7 +118,7 @@ impl State {
             "quotations" | "quotation" => self.allows("pos") || self.allows("sales"),
             "reports" => ui::extras::report_types(self).next().is_some(),
             "staff" | "receipt-settings" => self.role() == "owner",
-            "subscription" | "subscription-receipts" => self.role() == "owner",
+            "subscription" | "subscription-receipts" => self.role() == "owner" && self.user["demo_store"] != true,
             _ => false,
         }
     }
@@ -173,6 +177,14 @@ async fn api(method: &str, path: &str, body: Value) -> Result<Value, ApiError> {
         let message = s(&response["body"], "error");
         Err(ApiError { status, message: if message.is_empty() { "Store Core could not reach the server.".into() } else { message.into() } })
     }
+}
+fn switch_session(user: Value, route: &str) {
+    close_dialog();
+    change(|state| {
+        let generation = state.generation.wrapping_add(1);
+        *state = State { user, page: 1, generation, ..State::default() };
+    });
+    go(route);
 }
 fn clear_session() {
     close_dialog();

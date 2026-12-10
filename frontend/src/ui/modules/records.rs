@@ -27,7 +27,7 @@ pub(super) fn batches(state: &State) -> String {
         let expiry = s(row, "expiry");
         let tag = if !expiry.is_empty() && expiry < s(&state.user, "today") { badge("Expired", "warn") } else { String::new() };
         let actions = tag + &badge(&format!("{} units", n(row, "available")), "neutral") + &button("Activity", "batch-events", id, "btn small") + &button("Edit", "edit-batch", id, "btn small");
-        let details = format!("Lot {} · Expiry {} · {} per unit", val(row, "lot"), iso_date(expiry), money(n(row, "cost_cents")));
+        let details = format!("Lot {} · Expiry {} · Cost {} · Sale {} per unit", val(row, "lot"), iso_date(expiry), money(n(row, "cost_cents")), money(n(row, "sale_cents")));
         lines += &headings(row, "product_name", &details, &actions);
     }
     if lines.is_empty() { lines = empty("No batches found", "Recording a purchase creates its stock batches."); }
@@ -129,8 +129,8 @@ pub(super) fn stores(state: &State) -> String {
         lines += &headings(row, "name", &details, &end);
     }
     if lines.is_empty() { lines = empty("No stores registered", "Register a store to create its owner account and subscription."); }
-    block("Registered stores", "", &format!(r#"<div class="small-actions">{}</div>{}{}"#,
-        route_button("Review payment receipts", "payment-receipts", "btn"), row_list(lines), pager(state)))
+    block("Registered stores", "", &format!(r#"<div class="small-actions">{}{}</div>{}{}"#,
+        button("Open Demo Super Mart", "open-demo-mart", "", "btn primary"), route_button("Review payment receipts", "payment-receipts", "btn"), row_list(lines), pager(state)))
 }
 pub(super) fn subscription(state: &State) -> String {
     let row = &state.data;

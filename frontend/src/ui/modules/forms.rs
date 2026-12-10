@@ -57,20 +57,22 @@ fn product_fields(row: &Value) -> String {
     format!(r#"{}<div class="scan-field">{}{}</div><div class="form-grid">{}{}</div><div class="form-grid">{}{}</div>{}"#,
         title, codes, scan, field("SKU", "sku", "text", s(row, "sku"), r#"maxlength="100""#),
         field("Category", "category", "text", s(row, "category"), r#"maxlength="100""#),
-        currency("Sale price (PKR)", "price", &price, true),
+        currency("Default sale price (PKR)", "price", &price, true),
         field("Reorder threshold", "reorder_level", "number", &n(row, "reorder_level").to_string(), r#"required min="0" max="1000000" step="1" inputmode="numeric""#),
         if row.is_null() { String::new() } else { check("Product available for sale", "enabled", n(row, "enabled") == 1) })
 }
 fn batch_fields(row: &Value) -> String {
     text("Batch or lot number", "lot", s(row, "lot"), 100)
         + &date_input("Expiry date", "expiry", s(row, "expiry"), false)
+        + &format!("<p>Purchase cost per unit <strong>{}</strong></p>", money(n(row, "cost_cents")))
+        + &currency("Batch sale price (PKR)", "sale_price", &amount(n(row, "sale_cents")), true)
         + &field("Stock adjustment (+ or − units)", "delta", "number", "0", r#"step="1" min="-1000000" max="1000000""#)
         + &field("Reason (required for adjustments)", "reason", "text", "", r#"maxlength="200""#)
 }
-fn purchase_item_fields() -> String {
-    format!(r#"<div class="form-grid">{}{}</div>{}{}"#,
+fn purchase_item_fields(row: &Value) -> String {
+    format!(r#"<div class="form-grid">{}{}{}</div>{}{}"#,
         field("Quantity", "quantity", "number", "1", r#"required min="1" max="1000000" step="1" inputmode="numeric""#),
-        currency("Unit cost (PKR)", "unit_cost", "", true), text("Batch or lot number", "lot", "", 100),
+        currency("Unit cost (PKR)", "unit_cost", "", true), currency("Batch sale price (PKR)", "sale_price", &amount(n(row, "price_cents")), true), text("Batch or lot number", "lot", "", 100),
         date_input("Expiry date (optional)", "expiry", "", false))
 }
 fn ledger_fields(accounts: &Value) -> String {
@@ -113,7 +115,7 @@ pub(crate) fn dialog_content(state: &State, action: &str, id: &str) -> Option<(S
         "edit-store" => ("Edit subscription", store_fields(item), "Save subscription"),
         "delete-store" if !item.is_null() => return Some(payments::delete_dialog(item)),
         "review-receipt" if !item.is_null() => return Some(payments::review_dialog(item)),
-        "purchase-item" => ("Add purchase item", purchase_item_fields(), "Add item"),
+        "purchase-item" => ("Add purchase item", purchase_item_fields(item), "Add item"),
         "new-account" => ("Add account",
             text("Account name", "name", "", 150)
                 + &select("Account type", "kind", &(option("bank", "Bank account", "bank") + &option("cash", "Cash account", "bank")), true)
