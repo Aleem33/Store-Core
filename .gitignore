@@ -1,0 +1,9 @@
+node_modules/
+frontend/target/
+data/
+.env
+.env.*
+!.env.example
+*.log
+playwright-report/
+test-results/

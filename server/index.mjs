@@ -1,0 +1,101 @@
+import express from 'express';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { authFor, provisionOwner } from './auth.mjs';
+import { openDatabase } from './db.mjs';
+import { administration } from './administration.mjs';
+import { documents } from './documents.mjs';
+import { inventoryAndFinance } from './store.mjs';
+import { AppError, reject, todayAt } from './validation.mjs';
+
+const root = fileURLToPath(new URL('../public', import.meta.url));
+const scanner = fileURLToPath(new URL('../node_modules/@zxing/browser/umd/zxing-browser.min.js', import.meta.url));
+export async function createApp(config = process.env) {
+  const production = config.NODE_ENV === 'production';
+  const timeZone = config.STORE_TIME_ZONE || 'Asia/Karachi';
+  todayAt(timeZone);
+  if (production && (!config.APP_ORIGIN || !config.APP_ORIGIN.startsWith('https://') || new URL(config.APP_ORIGIN).origin !== config.APP_ORIGIN)) {
+    throw new Error('APP_ORIGIN must be the HTTPS origin in production, without a trailing slash.');
+  }
+  const db = await openDatabase(config);
+  try { await provisionOwner(db, config); }
+  catch (error) { await db.close(); throw error; }
+  const app = express();
+  app.disable('x-powered-by');
+  if (production) app.set('trust proxy', 1);
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'same-origin', 'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    });
+    if (production) res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+  const api = express.Router();
+  app.use('/api', api);
+  api.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      const expected = config.APP_ORIGIN || req.protocol + '://' + req.get('host');
+      if (req.get('sec-fetch-site') === 'cross-site' || (req.get('origin') && req.get('origin') !== expected)) reject(403, 'Request origin is invalid.');
+      if (!req.is('application/json')) reject(415, 'This endpoint accepts JSON.');
+    }
+    next();
+  });
+  api.use(express.json({ limit: '730kb' }));
+  api.use((req, _res, next) => { req.body ??= {}; next(); });
+  const auth = authFor(db, config);
+  app.get('/healthz', async (_req, res) => {
+    await db.one('SELECT 1 AS ready');
+    res.set('Cache-Control', 'no-store').json({ ok: true });
+  });
+  api.post('/login', auth.signIn);
+  api.post('/logout', auth.signOut);
+  api.use(auth.session);
+  api.get('/session', (req, res) => res.json(req.user));
+  api.post('/password', auth.changePassword);
+  api.use((req, _res, next) => {
+    if (req.user.must_change) reject(403, 'Change your temporary password to continue.');
+    next();
+  });
+  administration(api, db);
+  api.use((req, _res, next) => {
+    if (req.user.role === 'platform') reject(403, 'Open the platform administration panel.');
+    if (req.user.store_locked) reject(423, 'This store’s subscription needs renewal.');
+    next();
+  });
+  documents(api, db);
+  inventoryAndFinance(api, db, timeZone);
+  api.use((_req, _res) => reject(404, 'This endpoint does not exist.'));
+  app.get('/vendor/scanner.js', (_req, res) => res.sendFile(scanner, { maxAge: '1d' }));
+  app.use(express.static(root, { index: false, maxAge: '5m' }));
+  app.get(['/', '/app/{*path}'], (_req, res) => res.sendFile(root + '/index.html', { maxAge: 0 }));
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof AppError) return res.status(error.status).json({ error: error.message });
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON.' });
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'This upload is too large.' });
+    if (error.code === 'ER_DUP_ENTRY' || (error.code === 'ERR_SQLITE_ERROR' && /UNIQUE constraint/.test(error.message))) {
+      return res.status(409).json({ error: 'An item with this email, barcode, SKU, or name already exists.' });
+    }
+    if (['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT', 'SQLITE_BUSY'].includes(error.code)) {
+      return res.status(409).json({ error: 'The record is busy. Please retry your request.' });
+    }
+    console.error(req.method, req.path, error.code || error.name);
+    return res.status(500).json({ error: 'The request failed. Try again.' });
+  });
+  return { app, db };
+}
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  try {
+    const { app, db } = await createApp();
+    const port = Number(process.env.PORT || 3000);
+    const server = app.listen(port, '0.0.0.0', () => console.log('Store Core is listening on port ' + port));
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+      process.once(signal, () => server.close(async () => { await db.close(); process.exit(0); }));
+    }
+  } catch (error) {
+    console.error(error.code ? 'Startup failed: ' + error.code : error.message);
+    process.exitCode = 1;
+  }
+}
