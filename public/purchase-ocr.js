@@ -3,6 +3,10 @@ import { parseInvoice } from './invoice-parser.js?v=1';
 const runtime = '/runtime/invoice-ocr/v2/';
 let scanner;
 let active = false;
+let preloading;
+
+const detectionModel = '/ocr-models/PP-OCRv6_tiny_det.tar';
+const recognitionModel = '/ocr-models/PP-OCRv6_tiny_rec.tar';
 
 function engine() {
   if (!scanner) {
@@ -10,9 +14,9 @@ function engine() {
     scanner = pending;
     pending.ready = import(runtime + 'paddleocr.mjs').then(({ PaddleOCR }) => PaddleOCR.create({
       textDetectionModelName: 'PP-OCRv6_tiny_det',
-      textDetectionModelAsset: { url: '/ocr-models/PP-OCRv6_tiny_det.tar' },
+      textDetectionModelAsset: { url: detectionModel },
       textRecognitionModelName: 'PP-OCRv6_tiny_rec',
-      textRecognitionModelAsset: { url: '/ocr-models/PP-OCRv6_tiny_rec.tar' },
+      textRecognitionModelAsset: { url: recognitionModel },
       worker: { createWorker() {
         if (scanner !== pending) throw new Error('Scanner replaced');
         pending.worker = new Worker(runtime + 'assets/worker.js', { type: 'module', name: 'purchase-invoice-ocr' });
@@ -28,7 +32,17 @@ function engine() {
 }
 
 export function preparePurchaseScanner() {
-  if (window.OffscreenCanvas) engine().ready.catch(() => {});
+  if (!window.OffscreenCanvas) return;
+  if (!preloading) {
+    // Download model and WASM assets while the worker and image picker are starting.
+    preloading = Promise.allSettled([detectionModel, recognitionModel, runtime + 'ort-wasm-simd-threaded.wasm']
+      .map(async url => {
+        const response = await fetch(url, { cache: 'force-cache' });
+        if (!response.ok) throw new Error('OCR asset unavailable');
+        await response.arrayBuffer();
+      }));
+  }
+  engine().ready.catch(() => {});
 }
 
 function recognize(image) {
@@ -36,7 +50,7 @@ function recognize(image) {
   const pending = engine();
   const scanned = pending.ready.then(ocr => ocr.predict(image, { textDetLimitSideLen: 1536, textDetLimitType: 'max' }));
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('Model load timed out')), 120_000);
+    timer = setTimeout(() => reject(new Error('Model load timed out')), 300_000);
   });
   return Promise.race([scanned, timeout]).catch(error => {
     if (error.message === 'Model load timed out') {

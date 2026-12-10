@@ -43,7 +43,7 @@ window.addEventListener('message', event => {
 });
 
 function loadPurchaseScanner() {
-  return import('./purchase-ocr.js?v=2');
+  return import('./purchase-ocr.js?v=3');
 }
 
 window.StoreCore = {
