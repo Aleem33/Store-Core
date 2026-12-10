@@ -1,11 +1,14 @@
 import { build } from 'esbuild';
-import { access, copyFile, mkdir, readdir } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { brotliCompress, constants } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const at = path => new URL('../' + path, import.meta.url);
 const sdk = 'node_modules/@paddleocr/paddleocr-js/dist/';
 const runtime = 'node_modules/onnxruntime-web/dist/';
-const output = 'public/ocr-runtime/v1/';
+const output = 'public/ocr-runtime/v2/';
+const compress = promisify(brotliCompress);
 await Promise.all([
   access(at('public/ocr-models/PP-OCRv6_tiny_det.tar')),
   access(at('public/ocr-models/PP-OCRv6_tiny_rec.tar')),
@@ -28,7 +31,13 @@ await Promise.all([
     }],
     alias: { 'onnxruntime-web': 'onnxruntime-web/wasm' }
   }),
-  copyFile(at(sdk + 'assets/' + workers[0]), at(output + 'assets/' + workers[0])),
+  copyFile(at(sdk + 'assets/' + workers[0]), at(output + 'assets/worker.js')),
   ...['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']
     .map(name => copyFile(at(runtime + name), at(output + name)))
 ]);
+
+for (const name of ['assets/worker.js', 'ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.jsep.wasm']) {
+  const bytes = await readFile(at(output + name));
+  const packed = await compress(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } });
+  await writeFile(at(output + name + '.br'), packed);
+}

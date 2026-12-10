@@ -1,4 +1,4 @@
-import initialize, { run } from './wasm/store_core.js?v=7';
+import initialize, { run } from './wasm/store_core.js?v=9';
 
 let scannerLoad;
 let scannerControls;
@@ -42,12 +42,19 @@ window.addEventListener('message', event => {
   }
 });
 
+function loadPurchaseScanner() {
+  return import('./purchase-ocr.js?v=2');
+}
+
 window.StoreCore = {
+  preparePurchaseScanner() {
+    loadPurchaseScanner().then(module => module.preparePurchaseScanner()).catch(() => {});
+  },
   async readInvoice(input) {
     const file = input.files?.[0];
     if (!file) return JSON.stringify({ error: 'Choose a receipt photo.' });
     try {
-      const { scanPurchaseInvoice } = await import('./purchase-ocr.js?v=1');
+      const { scanPurchaseInvoice } = await loadPurchaseScanner();
       return JSON.stringify(await scanPurchaseInvoice(file));
     } catch {
       return JSON.stringify({ error: 'Invoice scanning could not load. Check your connection and try again.' });
@@ -209,7 +216,7 @@ window.StoreCore = {
 };
 
 try {
-  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=7', window.location.origin) });
+  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=9', window.location.origin) });
   run();
 } catch (error) {
   console.error(error);

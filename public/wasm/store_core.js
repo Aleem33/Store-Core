@@ -240,6 +240,9 @@ function __wbg_get_imports() {
             const ret = arg0.open;
             return ret;
         },
+        __wbg_preparePurchaseScanner_4ffb17185c119350: function() {
+            StoreCore.preparePurchaseScanner();
+        },
         __wbg_prepareReceiptPrint_90269f4080f604e4: function() {
             StoreCore.prepareReceiptPrint();
         },

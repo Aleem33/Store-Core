@@ -25,6 +25,8 @@ extern "C" {
     fn read_image(input: &HtmlInputElement, receipt: bool) -> Promise;
     #[wasm_bindgen(js_namespace = StoreCore, js_name = readInvoice)]
     fn read_invoice(input: &HtmlInputElement) -> Promise;
+    #[wasm_bindgen(js_namespace = StoreCore, js_name = preparePurchaseScanner)]
+    fn prepare_purchase_scanner();
     #[wasm_bindgen(js_namespace = StoreCore, js_name = prepareReceiptPrint)]
     fn prepare_receipt_print();
     #[wasm_bindgen(js_namespace = StoreCore, js_name = completeReceiptPrint)]

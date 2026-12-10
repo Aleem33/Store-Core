@@ -13,6 +13,7 @@ pub(super) fn open() {
       <label class="invoice-file">Upload receipt<input type="file" name="invoice_image" aria-label="Upload receipt" accept="image/*"></label>
       <p id="invoice-scan-status" role="status" aria-live="polite"></p>
     </div>"#);
+    prepare_purchase_scanner();
 }
 
 pub(super) fn read(input: HtmlInputElement) {

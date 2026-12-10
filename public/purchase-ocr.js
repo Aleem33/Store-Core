@@ -1,21 +1,50 @@
 import { parseInvoice } from './invoice-parser.js?v=1';
 
-const runtime = '/runtime/invoice-ocr/v1/';
-let pipeline;
+const runtime = '/runtime/invoice-ocr/v2/';
+let scanner;
 let active = false;
 
-async function engine() {
-  if (!pipeline) {
-    pipeline = import(runtime + 'paddleocr.mjs').then(({ PaddleOCR }) => PaddleOCR.create({
+function engine() {
+  if (!scanner) {
+    const pending = { worker: undefined, ready: undefined };
+    scanner = pending;
+    pending.ready = import(runtime + 'paddleocr.mjs').then(({ PaddleOCR }) => PaddleOCR.create({
       textDetectionModelName: 'PP-OCRv6_tiny_det',
       textDetectionModelAsset: { url: '/ocr-models/PP-OCRv6_tiny_det.tar' },
       textRecognitionModelName: 'PP-OCRv6_tiny_rec',
       textRecognitionModelAsset: { url: '/ocr-models/PP-OCRv6_tiny_rec.tar' },
-      worker: true,
+      worker: { createWorker() {
+        if (scanner !== pending) throw new Error('Scanner replaced');
+        pending.worker = new Worker(runtime + 'assets/worker.js', { type: 'module', name: 'purchase-invoice-ocr' });
+        return pending.worker;
+      } },
       ortOptions: { backend: 'wasm', wasmPaths: location.origin + runtime, numThreads: 1 }
-    })).catch(error => { pipeline = undefined; throw error; });
+    })).catch(error => {
+      if (scanner === pending) scanner = undefined;
+      throw error;
+    });
   }
-  return pipeline;
+  return scanner;
+}
+
+export function preparePurchaseScanner() {
+  if (window.OffscreenCanvas) engine().ready.catch(() => {});
+}
+
+function recognize(image) {
+  let timer;
+  const pending = engine();
+  const scanned = pending.ready.then(ocr => ocr.predict(image, { textDetLimitSideLen: 1536, textDetLimitType: 'max' }));
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Model load timed out')), 120_000);
+  });
+  return Promise.race([scanned, timeout]).catch(error => {
+    if (error.message === 'Model load timed out') {
+      pending.worker?.terminate();
+      if (scanner === pending) scanner = undefined;
+    }
+    throw error;
+  }).finally(() => clearTimeout(timer));
 }
 
 async function prepareImage(file) {
@@ -48,11 +77,12 @@ export async function scanPurchaseInvoice(file) {
     const image = await prepareImage(file);
     let result;
     try {
-      const ocr = await engine();
-      [result] = await ocr.predict(image, { textDetLimitSideLen: 1536, textDetLimitType: 'max' });
+      [result] = await recognize(image);
     } catch (error) {
       console.warn('Receipt recognition failed', error?.message);
-      return { error: 'The scanner could not read this photo. Try a sharper image or enter the purchase manually.' };
+      return { error: error.message === 'Model load timed out'
+        ? 'The scanner took too long to load. Try again or enter the purchase manually.'
+        : 'The scanner could not read this photo. Try a sharper image or enter the purchase manually.' };
     }
     if (!result?.items?.length) return { error: 'No text detected. Retake the photo with the whole receipt flat and well lit.' };
     return parseInvoice(result.items);
