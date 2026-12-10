@@ -21,6 +21,12 @@ extern "C" {
     fn open_camera(callback: &js_sys::Function) -> Promise;
     #[wasm_bindgen(js_namespace = StoreCore, js_name = image)]
     fn read_image(input: &HtmlInputElement) -> Promise;
+    #[wasm_bindgen(js_namespace = StoreCore, js_name = prepareReceiptPrint)]
+    fn prepare_receipt_print();
+    #[wasm_bindgen(js_namespace = StoreCore, js_name = completeReceiptPrint)]
+    fn complete_receipt_print(path: &str);
+    #[wasm_bindgen(js_namespace = StoreCore, js_name = copyDemoLink)]
+    fn copy_demo_link() -> Promise;
 }
 
 #[derive(Clone)]
@@ -66,6 +72,7 @@ struct State {
 }
 impl State {
     fn role(&self) -> &str { s(&self.user, "role") }
+    fn demo_guest(&self) -> bool { self.role() == "demo" }
     fn allows(&self, permission: &str) -> bool {
         items(&self.user["permissions"]).iter().any(|item| item.as_str() == Some(permission))
     }
@@ -90,7 +97,8 @@ impl State {
             "customers" | "customer" => self.allows("sales") || self.allows("finance"),
             "quotations" | "quotation" => self.allows("pos") || self.allows("sales"),
             "reports" => ui::extras::report_types(self).next().is_some(),
-            "staff" | "subscription" | "receipt-settings" => self.role() == "owner",
+            "staff" | "receipt-settings" => self.role() == "owner",
+            "subscription" => self.role() == "owner" && self.user["demo_store"] != true,
             _ => false,
         }
     }
@@ -149,6 +157,14 @@ async fn api(method: &str, path: &str, body: Value) -> Result<Value, ApiError> {
         let message = s(&response["body"], "error");
         Err(ApiError { status, message: if message.is_empty() { "Store Core could not reach the server.".into() } else { message.into() } })
     }
+}
+fn switch_session(user: Value, route: &str) {
+    close_dialog();
+    change(|state| {
+        let generation = state.generation.wrapping_add(1);
+        *state = State { user, page: 1, generation, ..State::default() };
+    });
+    go(route);
 }
 fn clear_session() {
     close_dialog();
@@ -330,6 +346,11 @@ pub fn run() -> Result<(), JsValue> {
         if let Ok(user) = api("GET", "/api/session", Value::Null).await {
             change(|state| state.user = user);
             navigate();
+        } else if window().location().pathname().ok().as_deref() == Some("/demo") {
+            match api("POST", "/api/demo", json!({})).await {
+                Ok(user) => { change(|state| state.user = user); navigate(); }
+                Err(error) => { change(|state| state.inline_error = error.message); render(); }
+            }
         } else { render(); }
     });
     Ok(())

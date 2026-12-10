@@ -109,3 +109,10 @@ CREATE TABLE IF NOT EXISTS cash_closings (
   FOREIGN KEY (account_id) REFERENCES accounts(id),
   FOREIGN KEY (user_id) REFERENCES users(id)
 );
+
+CREATE TABLE IF NOT EXISTS receipt_print_preferences (
+  store_id VARCHAR(36) PRIMARY KEY,
+  paper VARCHAR(16) NOT NULL,
+  auto_print INTEGER NOT NULL,
+  FOREIGN KEY (store_id) REFERENCES stores(id)
+);

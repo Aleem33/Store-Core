@@ -51,11 +51,11 @@ pub(super) fn checkout(state: &State) -> String {
             + &field("Amount paid (PKR, optional)", "sale_paid", "number", &state.sale_paid, r#"inputmode="decimal" min="0" step="0.01" placeholder="Pay in full""#)
             + r#"<p class="field-hint">Enter zero for a credit sale. Select a registered customer for any unpaid balance.</p>"#
     };
-    let label = if quote { "Create quotation" } else { "Complete sale" };
+    let label = if state.demo_guest() { "Preview only" } else if quote { "Create quotation" } else { "Complete sale" };
     let form = format!(r#"<form class="stack checkout" data-form="{}">{}{}{}{}<button type="submit" class="btn primary"{}>{}</button></form>"#,
         if quote { "quote" } else { "checkout" },
         if count > 0 { button("Bill discount", "bill-discount", "", "btn") } else { String::new() },
-        summary, customer, detail, disabled(count == 0 || state.busy || priced.is_none()), label);
+        summary, customer, detail, disabled(state.demo_guest() || count == 0 || state.busy || priced.is_none()), label);
     let cart = block(if quote { "Quotation items" } else { "Current sale" }, &format!("{} {}", count, if count == 1 { "unit" } else { "units" }), &(positions + &form));
     let last = if !quote && !state.last_receipt.is_null() {
         let id = s(&state.last_receipt, "id");

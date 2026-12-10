@@ -80,7 +80,7 @@ fn login(state: &State) -> String {
       <form data-form="login" class="stack">
         {}{}
         {}
-      </form></div><footer>Store Core</footer></div></div>"#, brand(), brand(), error,
+      </form><div class="demo-launch"><a class="btn" href="/demo">Explore Demo Pharmacy</a></div></div><footer>Store Core</footer></div></div>"#, brand(), brand(), error,
         field("Email address", "email", "email", "", r#"required maxlength="254" autocomplete="username" placeholder="you@example.com""#),
         field("Password", "password", "password", "", r#"required minlength="6" maxlength="128" autocomplete="current-password" placeholder="Enter your password""#),
         action_label("Sign in", state.busy))
@@ -99,7 +99,7 @@ pub(crate) fn password_fields() -> String {
         + &field("Confirm new password", "confirm_password", "password", "", r#"required minlength="6" maxlength="128" autocomplete="new-password""#)
 }
 fn role_label(role: &str) -> &str {
-    match role { "platform" => "Platform administration", "owner" => "Store owner", _ => "Staff workspace" }
+    match role { "platform" => "Platform administration", "owner" => "Store owner", "demo" => "Demo visitor", _ => "Staff workspace" }
 }
 fn sidebar(state: &State) -> String {
     let who = if state.role() == "platform" { "Platform admin".into() } else { val(&state.user, "store_name") };
@@ -171,11 +171,18 @@ pub(crate) fn render(state: &State) -> String {
         r#"<div class="panel load" aria-busy="true">Loading…</div>"#.into()
     } else { modules::view(state) };
     let store = if state.role() == "platform" { "Platform administration".into() } else { val(&state.user, "store_name") };
-    format!(r#"<div class="workspace">{}
+    let demo = if state.user["demo_operator"] == true {
+        format!(r#"<div class="notice demo-notice"><span><strong>Demo Pharmacy</strong> · Use sample transactions when presenting.</span>{}</div>"#,
+            button("Return to platform", "return-platform", "", "btn small"))
+    } else if state.demo_guest() {
+        format!(r#"<div class="notice demo-notice"><span><strong>Demo Pharmacy</strong> · Explore sample records and try building a cart.</span>{}</div>"#,
+            button("Exit demo", "logout", "", "btn small"))
+    } else { String::new() };
+    format!(r#"<div class="workspace{}">{}
       <div class="shell"><header class="topbar"><div class="mobile-mark">{}</div><div class="crumb">{}</div><div class="top-meta"><span>{}</span>{}<span class="avatar" aria-hidden="true">{}</span></div></header>
-      <div class="content"><div class="page-head"><div><h1>{}</h1><p>{}</p></div><div class="page-actions">{}</div></div>{}{}</div></div>{}</div>"#,
-      sidebar(state), brand(), store, iso_date(s(&state.user, "today")), route_button("My account", "account", "top-account"),
-      avatar(state), title, summary, actions, notice, body, mobile_nav(state))
+      <div class="content"><div class="page-head"><div><h1>{}</h1><p>{}</p></div><div class="page-actions">{}</div></div>{}{}{}</div></div>{}</div>"#,
+      if state.demo_guest() { " demo-guest" } else { "" }, sidebar(state), brand(), store, iso_date(s(&state.user, "today")), route_button("My account", "account", "top-account"),
+      avatar(state), title, summary, actions, demo, notice, body, mobile_nav(state))
 }
 fn stat(title: &str, number: &str, caption: &str, icon: &str) -> String {
     format!(r#"<article class="stat"><div><span class="stat-icon" aria-hidden="true">{}</span><span>{}</span></div><strong>{}</strong><small>{}</small></article>"#, icon, title, number, caption)

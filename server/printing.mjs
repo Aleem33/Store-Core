@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'node:url';
 import { requireAccess } from './auth.mjs';
+import { paperSizes } from './receipt-preferences.mjs';
 import { cash, entryLabel, printedDate, report } from './reports.mjs';
 import { closingDetails, customerPayment, receiptProfile } from './retail.mjs';
 import { authorizeDocument, documentDetails, findCustomer, quoteDetails } from './selling.mjs';
@@ -114,15 +115,15 @@ function pairs(rows, className) {
 function footerTexts(profile) {
   return [profile.footer_1, profile.footer_2, profile.footer_3].filter(Boolean);
 }
-function html(model, profile, paper, pdfHref) {
+function html(model, profile, paper, pdfHref, autoPrint) {
   const table = model.headers.length
     ? '<table><thead><tr>' + model.headers.map(value => '<th scope="col">' + esc(value) + '</th>').join('') +
       '</tr></thead><tbody>' + (model.rows.length ? model.rows.map(row => '<tr>' + row.map((value, index) =>
         '<td data-label="' + esc(model.headers[index]) + '">' + esc(value) + '</td>').join('') + '</tr>').join('')
         : '<tr><td colspan="' + model.headers.length + '">No matching records</td></tr>') + '</tbody></table>'
     : '';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(model.title)}</title><link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/print.css">${paper === 'a4' ? '<link rel="stylesheet" href="/print-a4.css">' : ''}<script src="/print.js" defer></script></head>
-  <body class="${paper}"><div class="print-tools"><div><button type="button" id="print-button">Print</button><a href="${esc(pdfHref)}">Download A4 PDF</a></div>${paper === "a4" ? "" : `<p>In the print dialog, select your thermal printer and its ${paper === "thermal58" ? "58" : "80"} mm roll size. Turn off browser headers and footers.</p>`}</div><main class="paper"><header><h1>${esc(profile.name)}</h1>${profile.phone ? '<p>' + esc(profile.phone) + '</p>' : ''}${profile.address ? '<p>' + esc(profile.address) + '</p>' : ''}</header>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(model.title)}</title><link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/print.css">${paper === 'a4' ? '<link rel="stylesheet" href="/print-a4.css">' : ''}<script src="/print.js?v=3" defer></script></head>
+  <body class="${paper}"${autoPrint ? ' data-auto-print="true"' : ''}><div class="print-tools"><div><button type="button" id="print-button">Print</button><a href="${esc(pdfHref)}">Download A4 PDF</a></div>${paper === "a4" ? "" : `<p>In the print dialog, select your thermal printer and its ${paper === "thermal58" ? "58" : "80"} mm roll size. Turn off browser headers and footers.</p>`}</div><main class="paper"><header><h1>${esc(profile.name)}</h1>${profile.phone ? '<p>' + esc(profile.phone) + '</p>' : ''}${profile.address ? '<p>' + esc(profile.address) + '</p>' : ''}</header>
   <section class="title"><h2>${esc(model.title)}</h2><p>${esc(model.caption)}</p></section>${pairs(model.details, 'details')}${table}${pairs(model.totals, 'totals')}${model.notes.map(note => '<p class="note">' + esc(note) + '</p>').join('')}
   <footer>${footerTexts(profile).map(text => '<p>' + esc(text) + '</p>').join('')}<strong>${company}</strong><a href="https://${site}">${site}</a></footer></main></body></html>`;
 }
@@ -201,19 +202,25 @@ export function printing(api, db, zone) {
   api.get('/print/report/:type', async (req, res) => {
     const model = await report(db, req, zone);
     const profile = await receiptProfile(db, req.user);
-    sendPrint(req, res, model, profile);
+    sendPrint(req, res, model, profile, 'a4');
   });
   api.get('/print/:type/:id', async (req, res) => {
     choice(req.params.type, ['document', 'quotation', 'customer', 'customer-payment', 'cash-closing', 'ledger', 'stock'], 'Receipt type');
     const model = await printRecord(req, db, zone);
     const profile = await receiptProfile(db, req.user);
-    sendPrint(req, res, model, profile);
+    const autoPrint = req.params.type === 'document' && req.query.auto === '1';
+    sendPrint(req, res, model, profile, profile.paper, autoPrint);
   });
 }
-function sendPrint(req, res, model, profile) {
+function sendPrint(req, res, model, profile, defaultPaper, autoPrint = false) {
   if (req.query.download === 'pdf') return pdf(res, model, profile);
-  const paper = choice(req.query.paper || 'a4', ['a4', 'thermal58', 'thermal80'], 'Paper format');
+  const paper = choice(req.query.paper || defaultPaper, paperSizes, 'Paper format');
+  if (autoPrint) {
+    res.set('X-Frame-Options', 'SAMEORIGIN');
+    const policy = res.get('Content-Security-Policy');
+    res.set('Content-Security-Policy', policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
+  }
   const url = new URL(req.originalUrl, 'http://localhost');
   url.searchParams.set('download', 'pdf');
-  res.type('html').send(html(model, profile, paper, url.pathname + url.search));
+  res.type('html').send(html(model, profile, paper, url.pathname + url.search, autoPrint));
 }

@@ -129,7 +129,9 @@ pub(super) fn stores(state: &State) -> String {
         lines += &headings(row, "name", &details, &end);
     }
     if lines.is_empty() { lines = empty("No stores registered", "Register a store to create its owner account and subscription."); }
-    block("Registered stores", "", &(row_list(lines) + &pager(state)))
+    let demo = button("Open demo pharmacy", "open-demo", "", "btn primary") + &button("Copy public demo link", "copy-demo", "", "btn");
+    block("Demo Pharmacy", "Show the sample store, or share its read-only preview.", &format!(r#"<div class="small-actions">{}</div>"#, demo))
+        + &block("Registered stores", "", &(row_list(lines) + &pager(state)))
 }
 pub(super) fn subscription(state: &State) -> String {
     let row = &state.data;

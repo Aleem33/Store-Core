@@ -71,5 +71,6 @@ fn account(state: &State) -> String {
         val(&state.user, "name"), val(&state.user, "email"), button("Sign out", "logout", "", "btn"));
     let password = form("password", "", &password_fields(), "Save password");
     let profile = if state.available("receipt-settings") { signout + &route_button("Receipt settings", "receipt-settings", "btn") } else { signout };
-    block("Your profile", "", &profile) + &block("Change password", "", &password)
+    let profile = block("Your profile", "", &profile);
+    if state.user["demo_store"] == true { profile } else { profile + &block("Change password", "", &password) }
 }

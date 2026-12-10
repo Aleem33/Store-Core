@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { requireAccess } from './auth.mjs';
 import { balance, ledger, mutateStore, now } from './store.mjs';
+import { receiptPreferences } from './receipt-preferences.mjs';
 import { authorizeDocument, documentDetails, findCustomer, portion, priceCart, readCart, readDiscount } from './selling.mjs';
 import { choice, date, field, id, integer, money, pageOf, reject, selectRow } from './validation.mjs';
 
@@ -21,11 +22,11 @@ function total(lines) {
 async function fetchDoc(tx, store, documentId) {
   return selectRow(await tx.one('SELECT d.*, m.customer_id FROM documents d LEFT JOIN document_totals m ON m.document_id = d.id WHERE d.id = ? AND d.store_id = ?', [documentId, store]), 'Document');
 }
-async function recordDoc(tx, data) {
+export async function recordDoc(tx, data) {
   const document = randomUUID();
   const reference = labels[data.kind] + '-' + randomBytes(6).toString('hex').toUpperCase();
   await tx.run('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
-    document, data.store, reference, data.kind, data.contact, data.total, data.outstanding, data.account, data.source, now(), data.user
+    document, data.store, reference, data.kind, data.contact, data.total, data.outstanding, data.account, data.source, data.createdAt ?? now(), data.user
   ]);
   if (data.totals) {
     const sums = data.totals;
@@ -103,7 +104,7 @@ export function documents(api, db) {
         total: priced.total, outstanding, account, source: null, user: req.user.id, lines: allocated,
         totals: { ...priced, customer: customerId, paid, credit: 0 } });
       if (account) await ledger(tx, store, account, paid, 'sale', document.reference, document.id, req.user.id);
-      return document;
+      return { ...document, print: await receiptPreferences(tx, store) };
     }));
   });
   api.post('/purchases', async (req, res) => {

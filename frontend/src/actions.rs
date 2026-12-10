@@ -175,6 +175,28 @@ pub(super) fn click(event: Event) {
         "close" => close_dialog(),
         "retry" => reload(),
         "cart" => { if let Some(cart) = super::element("cart") { cart.scroll_into_view(); focus("cart"); } }
+        "open-demo" | "return-platform" => {
+            if state(|state| state.busy) { return; }
+            change(|state| state.busy = true);
+            let entering = action == "open-demo";
+            spawn_local(async move {
+                let endpoint = if entering { "/api/platform/demo" } else { "/api/demo/return" };
+                let result = api("POST", endpoint, json!({})).await;
+                change(|state| state.busy = false);
+                match result {
+                    Ok(user) => switch_session(user, if entering { "overview" } else { "platform" }),
+                    Err(error) => failed(error),
+                }
+            });
+        }
+        "copy-demo" => spawn_local(async {
+            if JsFuture::from(copy_demo_link()).await.ok().and_then(|result| result.as_bool()).unwrap_or(false) {
+                tell("Demo link copied.", false);
+            } else {
+                let origin = window().location().origin().unwrap_or_default();
+                show_dialog("Share the pharmacy demo", &ui::field("Public demo link", "link", "url", &format!("{}/demo", origin), "readonly"));
+            }
+        }),
         "customer-lookup" => lookup_customers(String::new(), 1),
         "lookup-page" => lookup_customers(state(|state| state.lookup_q.clone()), value.parse().unwrap_or(1)),
         "choose-customer" => {
@@ -193,7 +215,12 @@ pub(super) fn click(event: Event) {
         }
         "logout" => spawn_local(async {
             match api("POST", "/api/logout", json!({})).await {
-                Ok(_) => clear_session(),
+                Ok(_) => {
+                    if window().location().pathname().ok().as_deref() == Some("/demo") {
+                        let _ = window().history().and_then(|history| history.replace_state_with_url(&JsValue::NULL, "", Some("/")));
+                    }
+                    clear_session();
+                },
                 Err(error) => failed(error),
             }
         }),
@@ -294,6 +321,7 @@ fn prepare(action: &str, body: &mut Value) -> Result<(), &'static str> {
             body["permissions"] = json!(["pos", "sales", "purchases", "inventory", "finance"].into_iter()
                 .filter(|key| s(body, key) == "1").collect::<Vec<_>>());
         }
+        "receipt-settings" => { body["auto_print"] = json!(s(body, "auto_print") == "1"); }
         "checkout" | "quote" => {
             body["account_id"] = body["sale_account"].clone();
             body["contact"] = json!(state(|state| state.sale_contact.clone()));
@@ -339,10 +367,19 @@ async fn payment_image(form: &HtmlFormElement, body: &mut Value) -> Result<(), S
 async fn apply(action: &str, data: Value) {
     match action {
         "login" => { change(|state| { state.user = data; state.inline_error.clear(); }); navigate(); }
-        "password" => sync_session().await,
+        "password" | "receipt-settings" => sync_session().await,
         "checkout" | "quote" => {
             let quotation = action == "quote";
             let route = format!("quotation/{}", s(&data, "id"));
+            if !quotation {
+                let print = &data["print"];
+                let receipt_id = s(&data, "id");
+                let paper = s(print, "paper");
+                let path = if print["auto_print"] == true && !receipt_id.is_empty() {
+                    format!("/api/print/document/{}?paper={}&auto=1", query(receipt_id), query(paper))
+                } else { String::new() };
+                complete_receipt_print(&path);
+            }
             change(|state| {
                 state.cart.clear();
                 state.sale_contact.clear();
@@ -398,6 +435,7 @@ pub(super) fn submit(event: Event) {
     }
     let Some((method, path, success)) = mutation(&action, &id) else { return; };
     if let Err(error) = prepare(&action, &mut body) { error_in_form(&form, error); return; }
+    if action == "checkout" && state(|state| state.user["auto_print"] == true) { prepare_receipt_print(); }
     change(|state| state.busy = true);
     enable_submit(&form, false);
     spawn_local(async move {
@@ -410,6 +448,7 @@ pub(super) fn submit(event: Event) {
             }
         }
         let result = api(method, &path, body).await;
+        if action == "checkout" && result.is_err() { complete_receipt_print(""); }
         change(|state| state.busy = false);
         enable_submit(&form, true);
         match result {

@@ -1,9 +1,11 @@
-import initialize, { run } from './wasm/store_core.js?v=2';
+import initialize, { run } from './wasm/store_core.js?v=3';
 
 let scannerLoad;
 let scannerControls;
 let scannerGeneration = 0;
 const pendingMutations = new Map();
+let checkoutWindow;
+let printFrame;
 const scanDialog = document.getElementById('scan-dialog');
 const scannerStatus = document.getElementById('scan-status');
 const scannerVideo = document.getElementById('scan-video');
@@ -33,7 +35,47 @@ function stopScanner() {
 document.getElementById('scan-close').addEventListener('click', () => scanDialog.close());
 scanDialog.addEventListener('close', stopScanner);
 
+window.addEventListener('message', event => {
+  if (event.origin === location.origin && event.source === printFrame?.contentWindow && event.data === 'storecore:receipt-printed') {
+    printFrame.remove();
+    printFrame = undefined;
+  }
+});
+
 window.StoreCore = {
+  prepareReceiptPrint() {
+    checkoutWindow = window.open('/print-wait.html', '_blank', 'popup');
+  },
+  completeReceiptPrint(path) {
+    const preview = checkoutWindow;
+    checkoutWindow = undefined;
+    if (!path) {
+      preview?.close();
+      return;
+    }
+    if (preview) {
+      if (!preview.closed) {
+        preview.location.replace(path);
+        preview.focus();
+      }
+      return;
+    }
+    printFrame?.remove();
+    const frame = document.createElement('iframe');
+    frame.className = 'automatic-print-frame';
+    frame.title = 'Automatic receipt printing';
+    frame.setAttribute('aria-hidden', 'true');
+    frame.tabIndex = -1;
+    frame.src = path;
+    printFrame = frame;
+    document.body.append(frame);
+  },
+  async copyDemoLink() {
+    try {
+      await navigator.clipboard.writeText(new URL('/demo', location.origin).href);
+      return true;
+    } catch { return false; }
+  },
   async request(method, path, data) {
     const options = { method, headers: { Accept: 'application/json' }, credentials: 'same-origin' };
     let pendingKey;
@@ -116,7 +158,7 @@ window.StoreCore = {
 };
 
 try {
-  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=2', window.location.origin) });
+  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=3', window.location.origin) });
   run();
 } catch (error) {
   console.error(error);

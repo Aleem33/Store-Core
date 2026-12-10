@@ -2,14 +2,16 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { requireAccess, requireRole } from './auth.mjs';
 import { dayStart, shiftDate } from './cash-days.mjs';
 import { findCustomer } from './selling.mjs';
+import { receiptPreferences, saveReceiptPreferences } from './receipt-preferences.mjs';
 import { ledger, mutateStore, now } from './store.mjs';
 import { date, email, field, id, integer, money, pageOf, reject, selectRow } from './validation.mjs';
 
 const pageSize = 40;
 const pageNumber = req => integer(req.query.page ?? '1', 'Page', 1, 10000);
 export async function receiptProfile(db, user) {
-  return await db.one('SELECT name, phone, address, footer_1, footer_2, footer_3 FROM receipt_profiles WHERE store_id = ?', [user.store_id])
-    || { name: user.store_name, phone: '', address: '', footer_1: '', footer_2: '', footer_3: '' };
+  const profile = await db.one('SELECT name, phone, address, footer_1, footer_2, footer_3 FROM receipt_profiles WHERE store_id = ?', [user.store_id]);
+  const fallback = { name: user.store_name, phone: '', address: '', footer_1: '', footer_2: '', footer_3: '' };
+  return { ...(profile || fallback), ...await receiptPreferences(db, user.store_id) };
 }
 export async function debtSales(db, store, customer) {
   return db.all("SELECT d.id, d.kind, d.reference, d.total_cents, d.outstanding_cents, d.created_at FROM documents d JOIN document_totals m ON m.document_id = d.id WHERE d.store_id = ? AND m.customer_id = ? AND d.kind = 'sale' AND d.outstanding_cents > 0 ORDER BY d.created_at, d.id", [store, customer]);
@@ -43,7 +45,8 @@ export function retail(api, db, zone) {
       } else {
         await tx.run('INSERT INTO receipt_profiles VALUES (?, ?, ?, ?, ?, ?, ?)', [store, ...values]);
       }
-      return { ok: true };
+      await saveReceiptPreferences(tx, store, req.body);
+      return { ok: true, ...await receiptPreferences(tx, store) };
     }));
   });
   api.get('/customers', async (req, res) => {

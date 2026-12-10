@@ -4,6 +4,7 @@ import { authFor, provisionOwner } from './auth.mjs';
 import { openDatabase } from './db.mjs';
 import { administration } from './administration.mjs';
 import { documents } from './documents.mjs';
+import { seedDemoPharmacy } from './demo-pharmacy.mjs';
 import { quotations } from './selling.mjs';
 import { retail } from './retail.mjs';
 import { reportRoutes } from './reports.mjs';
@@ -21,7 +22,10 @@ export async function createApp(config = process.env) {
     throw new Error('APP_ORIGIN must be the HTTPS origin in production, without a trailing slash.');
   }
   const db = await openDatabase(config);
-  try { await provisionOwner(db, config); }
+  try {
+    await provisionOwner(db, config);
+    await seedDemoPharmacy(db, timeZone);
+  }
   catch (error) { await db.close(); throw error; }
   const app = express();
   app.disable('x-powered-by');
@@ -55,11 +59,18 @@ export async function createApp(config = process.env) {
   });
   api.post('/login', auth.signIn);
   api.post('/logout', auth.signOut);
+  api.post('/demo', (req, res) => auth.startDemo(req, res));
   api.use(auth.session);
   api.get('/session', (req, res) => res.json(req.user));
   api.post('/password', auth.changePassword);
+  api.post('/demo/return', auth.returnFromDemo);
   api.use((req, _res, next) => {
     if (req.user.must_change) reject(403, 'Change your temporary password to continue.');
+    next();
+  });
+  api.post('/platform/demo', (req, res) => auth.startDemo(req, res, true));
+  api.use((req, _res, next) => {
+    if (req.user.role === 'demo' && !['GET', 'HEAD'].includes(req.method)) reject(403, 'The public pharmacy demo is read-only.');
     next();
   });
   administration(api, db);
@@ -78,7 +89,7 @@ export async function createApp(config = process.env) {
   app.get('/runtime/store_core_bg.wasm', (_req, res) => res.type('application/wasm').sendFile(root + '/wasm/store_core_bg.wasm', { maxAge: '5m' }));
   app.get('/vendor/scanner.js', (_req, res) => res.sendFile(scanner, { maxAge: '1d' }));
   app.use(express.static(root, { index: false, maxAge: '5m' }));
-  app.get(['/', '/app/{*path}'], (_req, res) => res.sendFile(root + '/index.html', { maxAge: 0 }));
+  app.get(['/', '/demo', '/app/{*path}'], (_req, res) => res.sendFile(root + '/index.html', { maxAge: 0 }));
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof AppError) return res.status(error.status).json({ error: error.message });

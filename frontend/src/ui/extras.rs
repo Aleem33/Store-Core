@@ -16,19 +16,24 @@ pub(crate) fn report_types(state: &State) -> impl Iterator<Item = &'static (&'st
 
 pub(crate) fn print_menu(kind: &str, id: &str, params: &str, show_download: bool) -> String {
     let base = format!("/api/print/{}/{}?{}", kind, query(id), params);
+    let default = format!(r#"<a href="{}" target="_blank" rel="noopener">Default paper</a>"#, esc(&base));
     let links = [("a4", "A4 paper"), ("thermal80", "Thermal 80 mm"), ("thermal58", "Thermal 58 mm")].into_iter()
         .map(|(paper, label)| format!(r#"<a href="{}paper={}" target="_blank" rel="noopener">{}</a>"#, esc(&base), paper, label)).collect::<String>();
     let download = if show_download { format!(r#"<a href="{}download=pdf" download>Download A4 PDF</a>"#, esc(&base)) } else { String::new() };
-    format!(r#"<details class="print-menu"><summary class="btn small">Print</summary><div>{}{}</div></details>"#, links, download)
+    format!(r#"<details class="print-menu"><summary class="btn small">Print</summary><div>{}{}{}</div></details>"#, default, links, download)
 }
 pub(crate) fn receipt_settings(state: &State) -> String {
     let row = &state.data;
-    let fields = format!(r#"{}{}<label class="field"><span>Store address</span><textarea name="address" maxlength="500" rows="3">{}</textarea></label><fieldset><legend>Receipt footers</legend><div class="stack">{}{}{}</div></fieldset><p class="receipt-preview">Powered by AleemCore<br><a class="text-link" href="https://aleemcore.com">aleemcore.com</a></p>"#,
+    let mut fields = format!(r#"{}{}<label class="field"><span>Store address</span><textarea name="address" maxlength="500" rows="3">{}</textarea></label><fieldset><legend>Receipt footers</legend><div class="stack">{}{}{}</div></fieldset><p class="receipt-preview">Powered by AleemCore<br><a class="text-link" href="https://aleemcore.com">aleemcore.com</a></p>"#,
         field("Printed store name", "name", "text", s(row, "name"), r#"required maxlength="150""#),
         field("Store phone number", "phone", "tel", s(row, "phone"), r#"maxlength="80""#), val(row, "address"),
         field("Footer 1", "footer_1", "text", s(row, "footer_1"), r#"maxlength="200""#),
         field("Footer 2", "footer_2", "text", s(row, "footer_2"), r#"maxlength="200""#),
         field("Footer 3", "footer_3", "text", s(row, "footer_3"), r#"maxlength="200""#));
+    let paper = s(row, "paper");
+    let choices = option("a4", "A4 paper", paper) + &option("thermal58", "Thermal 58 mm", paper) + &option("thermal80", "Thermal 80 mm", paper);
+    fields = format!(r#"<fieldset><legend>Printing</legend><div class="stack">{}<label class="check"><input type="checkbox" name="auto_print" value="1"{}><span>Automatically print completed sales</span></label></div></fieldset>{}"#,
+        select("Default paper size", "paper", &choices, true), checked(row["auto_print"] == true), fields);
     block("Printed receipt details", "These details appear on receipts, quotations and reports.", &form("receipt-settings", "", &fields, "Save receipt settings"))
 }
 fn row(title: &str, detail: &str, actions: &str) -> String {

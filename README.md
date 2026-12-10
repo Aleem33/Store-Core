@@ -33,6 +33,8 @@ Run npm run build:frontend after editing Rust, then npm run build. The two gener
 - Choose New quotation in POS to save and print a price quote. Quotations leave inventory and account balances untouched.
 - Finance → Cash closing compares counted cash with the ledger for an account and business date. Closing records show the variance and can be printed.
 - Reports includes sales, purchases, inventory and batches, finance activity, customer debt, daily cash closings and quotations. Export A4 PDFs or open a print preview.
-- Print menus offer A4 and 58 mm or 80 mm thermal previews. Install the USB printer’s driver on the device running the browser, choose the correct paper size, turn off browser headers and footers, and choose the printer in the print dialog. Store owners set the printed business details and up to three footers under My account → Receipt settings.
+- Store owners can choose their default paper size and turn on automatic printing after checkout under My account → Receipt settings. Print menus offer A4 and 58 mm or 80 mm thermal previews. Install the USB printer’s driver on the device running the browser, choose the correct paper size, turn off browser headers and footers, and choose the printer in the print dialog. Store owners set the printed business details and up to three footers under My account → Receipt settings.
+
+Share https://store.aleemcore.com/demo to show the read-only Demo Pharmacy. Platform admins can use **Stores → Open demo pharmacy** to practice checkout and printing in a separate sample workspace, then select **Return to platform**.
 
 Digital payments are recorded against an account manually. The renewal QR and bank details display payment instructions for store owners, and the platform owner updates balances and renewals after receiving payment.

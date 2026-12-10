@@ -35,7 +35,7 @@ export function mutateStore(db, req, operation) {
 export async function balance(tx, storeId, accountId) {
   return selectRow(await tx.one('SELECT id, name, balance_cents FROM accounts WHERE store_id = ? AND id = ?', [storeId, accountId]), 'Account');
 }
-export async function ledger(tx, storeId, accountId, amount, kind, note, documentId, userId) {
+export async function ledger(tx, storeId, accountId, amount, kind, note, documentId, userId, createdAt = now()) {
   if (!amount) return;
   const account = await balance(tx, storeId, accountId);
   const next = Number(account.balance_cents) + amount;
@@ -44,7 +44,7 @@ export async function ledger(tx, storeId, accountId, amount, kind, note, documen
   await tx.run('UPDATE accounts SET balance_cents = ? WHERE id = ?', [next, accountId]);
   const entry = randomUUID();
   await tx.run('INSERT INTO ledger VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [entry, storeId, accountId, amount, kind, note, documentId, now(), userId]);
+    [entry, storeId, accountId, amount, kind, note, documentId, createdAt, userId]);
   return entry;
 }
 function productFields(body) {
