@@ -1,4 +1,4 @@
-import initialize, { run } from './wasm/store_core.js?v=3';
+import initialize, { run } from './wasm/store_core.js?v=4';
 
 let scannerLoad;
 let scannerControls;
@@ -70,12 +70,22 @@ window.StoreCore = {
     printFrame = frame;
     document.body.append(frame);
   },
-  async copyDemoLink() {
-    try {
-      await navigator.clipboard.writeText(new URL('/demo', location.origin).href);
-      return true;
-    } catch { return false; }
+  renderMarkup(element, markup) {
+    const active = document.activeElement;
+    const contained = active instanceof HTMLElement && element.contains(active);
+    const search = contained && active instanceof HTMLInputElement && active.dataset.liveSearch
+      ? { id: active.id, start: active.selectionStart, end: active.selectionEnd } : null;
+    const cart = contained && active.dataset.cartField ? { field: active.dataset.cartField, name: active.name } : null;
+    element.innerHTML = markup;
+    const next = search ? document.getElementById(search.id) : cart
+      ? [...element.querySelectorAll('[data-cart-field]')].find(field => field.dataset.cartField === cart.field && field.name === cart.name)
+      : null;
+    if (next && element.contains(next)) {
+      next.focus({ preventScroll: true });
+      if (search?.start != null) next.setSelectionRange(search.start, search.end);
+    }
   },
+  waitToSearch() { return new Promise(resolve => setTimeout(resolve, 180)); },
   async request(method, path, data) {
     const options = { method, headers: { Accept: 'application/json' }, credentials: 'same-origin' };
     let pendingKey;
@@ -99,16 +109,47 @@ window.StoreCore = {
       return JSON.stringify({ status: 0, body: { error: 'Connection interrupted. Check your connection and try again.' } });
     }
   },
-  async image(input) {
+  async image(input, receipt) {
     const file = input.files?.[0];
     if (!file) return '';
-    if (file.size > 500000) throw new Error('The QR image must be under 500 KB.');
-    return new Promise((resolve, reject) => {
+    const limit = receipt ? 2000000 : 500000;
+    const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const hex = Array.from(header, byte => byte.toString(16).padStart(2, '0')).join('');
+    const type = hex.startsWith('ffd8ff') ? 'image/jpeg'
+      : hex.startsWith('89504e470d0a1a0a') ? 'image/png'
+      : hex.startsWith('52494646') && hex.slice(16).startsWith('57454250') ? 'image/webp'
+      : hex.startsWith('255044462d') ? 'application/pdf' : '';
+    if (!type || (type === 'application/pdf' && !receipt)) {
+      throw new Error(receipt ? 'Choose a JPG, PNG, WebP, or PDF receipt.' : 'Choose a JPG, PNG, or WebP QR image.');
+    }
+    if (type === 'application/pdf' && file.size > limit) throw new Error('Choose a PDF smaller than 2 MB.');
+    if (file.size > 25000000) throw new Error('Choose an image smaller than 25 MB.');
+    const toData = blob => new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error('Could not read the QR image.'));
-      reader.readAsDataURL(file);
+      reader.onerror = () => reject(new Error('Could not read the selected file.'));
+      reader.readAsDataURL(blob);
     });
+    const original = await toData(new Blob([file], { type }));
+    if (file.size <= limit) return original;
+    const decoded = new Image();
+    decoded.src = original;
+    try { await decoded.decode(); }
+    catch { throw new Error('The image could not be opened. Choose another file.'); }
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const originalEdge = Math.max(decoded.naturalWidth, decoded.naturalHeight);
+    for (const edge of receipt ? [2000, 1500, 1100] : [1450, 1150, 850]) {
+      const ratio = Math.min(edge / originalEdge, 1);
+      canvas.width = Math.max(1, Math.round(decoded.naturalWidth * ratio));
+      canvas.height = Math.max(1, Math.round(decoded.naturalHeight * ratio));
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(decoded, 0, 0, canvas.width, canvas.height);
+      const resized = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+      if (resized && resized.size <= limit) return toData(resized);
+    }
+    throw new Error('The image is too large. Crop it or choose a smaller file.');
   },
   async scan(callback) {
     stopScanner();
@@ -158,7 +199,7 @@ window.StoreCore = {
 };
 
 try {
-  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=3', window.location.origin) });
+  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=4', window.location.origin) });
   run();
 } catch (error) {
   console.error(error);

@@ -10,13 +10,16 @@ export function readDiscount(value) {
   if (mode === 'percent' && cents > 10000) reject(400, 'A percentage discount cannot exceed 100%.');
   return { mode, value: cents };
 }
-export function readCart(value) {
+export function readCart(value, useBatches = false) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 100) reject(400, 'Add between 1 and 100 items.');
   const items = value.map(item => ({
     product: id(item?.product_id, 'Product'), quantity: integer(item?.quantity, 'Quantity', 1),
+    batch: useBatches && item.batch_id ? id(item.batch_id, 'Batch') : null,
     discount: readDiscount(item.discount)
   }));
-  if (new Set(items.map(item => item.product)).size !== items.length) reject(400, 'Add each product once.');
+  if (useBatches && new Set(items.map(item => item.product + ':' + (item.batch || ''))).size !== items.length) {
+    reject(400, 'Combine matching products from the same batch into one line.');
+  }
   return items;
 }
 export function portion(value, count, total) {

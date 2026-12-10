@@ -123,15 +123,14 @@ pub(super) fn stores(state: &State) -> String {
         let id = s(row, "id");
         let active = s(row, "status") == "active";
         let status = if !active { badge("Suspended", "warn") } else if s(row, "expiry") < s(&state.user, "today") { badge("Expired", "warn") } else { badge("Active", "good") };
-        let end = status + &button("Edit subscription", "edit-store", id, "btn small") + &button("Reset owner password", "reset-owner", id, "btn small");
+        let end = status + &button("Edit subscription", "edit-store", id, "btn small") + &button("Reset owner password", "reset-owner", id, "btn small") + &button("Delete store", "delete-store", id, "btn small danger-outline");
         let details = format!("{} · {} · Expires {} · {} due", val(row, "owner_name"), val(row, "owner_email"),
             iso_date(s(row, "expiry")), money(n(row, "due_cents")));
         lines += &headings(row, "name", &details, &end);
     }
     if lines.is_empty() { lines = empty("No stores registered", "Register a store to create its owner account and subscription."); }
-    let demo = button("Open demo pharmacy", "open-demo", "", "btn primary") + &button("Copy public demo link", "copy-demo", "", "btn");
-    block("Demo Pharmacy", "Show the sample store, or share its read-only preview.", &format!(r#"<div class="small-actions">{}</div>"#, demo))
-        + &block("Registered stores", "", &(row_list(lines) + &pager(state)))
+    block("Registered stores", "", &format!(r#"<div class="small-actions">{}</div>{}{}"#,
+        route_button("Review payment receipts", "payment-receipts", "btn"), row_list(lines), pager(state)))
 }
 pub(super) fn subscription(state: &State) -> String {
     let row = &state.data;
@@ -148,7 +147,7 @@ pub(super) fn subscription(state: &State) -> String {
     let details = if bank.is_empty() && image.is_empty() { empty("Payment details unavailable", "Contact the administrator for renewal instructions.") }
         else { format!(r#"<dl class="detail-list">{}</dl>{}"#, bank, image) };
     block("Plan details", "", &format!(r#"<dl class="detail-list"><div><dt>Status</dt><dd>{}</dd></div><div><dt>Expiry date</dt><dd>{}</dd></div><div><dt>Amount due</dt><dd>{}</dd></div></dl>"#,
-        status, expiry, due)) + &block("Bank payment", "", &details)
+        status, expiry, due)) + &block("Bank payment", "", &(details + &route_button("Upload or view payment receipts", "subscription-receipts", "btn primary")))
 }
 pub(super) fn qr(row: &Value) -> String {
     if n(row, "has_qr") == 1 || row["has_qr"] == true {

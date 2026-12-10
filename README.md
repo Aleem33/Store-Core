@@ -29,12 +29,12 @@ Run npm run build:frontend after editing Rust, then npm run build. The two gener
 - Finance records cash and bank activity, transfers, deposits, expenses and supplier payments. Every entry has an actor and amount. Stock adjustments record their quantity and reason.
 - Each store owner controls staff permissions and can reset staff passwords. A store owner can see payment details in Subscription when the store is active or expired. The platform owner manages subscriptions and store-owner password resets. Temporary passwords can contain spaces or punctuation and need at least six characters.
 
-- Use POS to apply a fixed PKR or percentage discount per product and again to the remaining bill. A partial or zero payment needs a registered customer. Use Customers to see outstanding sales and Finance access to collect payments.
+- Use POS to type quantities and apply inline PKR or percentage discounts per line or to the bill. Pick a batch when a product has multiple sellable batches, or change it in the cart. A partial or zero payment needs a registered customer. Use Customers to see outstanding sales and Finance access to collect payments.
 - Choose New quotation in POS to save and print a price quote. Quotations leave inventory and account balances untouched.
 - Finance → Cash closing compares counted cash with the ledger for an account and business date. Closing records show the variance and can be printed.
 - Reports includes sales, purchases, inventory and batches, finance activity, customer debt, daily cash closings and quotations. Export A4 PDFs or open a print preview.
 - Store owners can choose their default paper size and turn on automatic printing after checkout under My account → Receipt settings. Print menus offer A4 and 58 mm or 80 mm thermal previews. Install the USB printer’s driver on the device running the browser, choose the correct paper size, turn off browser headers and footers, and choose the printer in the print dialog. Store owners set the printed business details and up to three footers under My account → Receipt settings.
 
-Share https://store.aleemcore.com/demo to show the read-only Demo Pharmacy. Platform admins can use **Stores → Open demo pharmacy** to practice checkout and printing in a separate sample workspace, then select **Return to platform**.
+Store owners can upload bank payment evidence under **Subscription → Payment receipts**. Platform owners review the file and confirm or reject payment for its selected billing month. Subscription expiry and due amounts are managed under **Stores**.
 
 Digital payments are recorded against an account manually. The renewal QR and bank details display payment instructions for store owners, and the platform owner updates balances and renewals after receiving payment.

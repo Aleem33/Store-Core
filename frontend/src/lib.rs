@@ -1,6 +1,7 @@
 mod actions;
 mod ui;
 mod discounts;
+mod cart;
 
 use js_sys::{Array, Promise};
 use serde_json::{json, Value};
@@ -20,20 +21,29 @@ extern "C" {
     #[wasm_bindgen(js_namespace = StoreCore, js_name = scan)]
     fn open_camera(callback: &js_sys::Function) -> Promise;
     #[wasm_bindgen(js_namespace = StoreCore, js_name = image)]
-    fn read_image(input: &HtmlInputElement) -> Promise;
+    fn read_image(input: &HtmlInputElement, receipt: bool) -> Promise;
     #[wasm_bindgen(js_namespace = StoreCore, js_name = prepareReceiptPrint)]
     fn prepare_receipt_print();
     #[wasm_bindgen(js_namespace = StoreCore, js_name = completeReceiptPrint)]
     fn complete_receipt_print(path: &str);
-    #[wasm_bindgen(js_namespace = StoreCore, js_name = copyDemoLink)]
-    fn copy_demo_link() -> Promise;
+    #[wasm_bindgen(js_namespace = StoreCore, js_name = renderMarkup)]
+    fn render_markup(element: &Element, markup: &str);
+    #[wasm_bindgen(js_namespace = StoreCore, js_name = waitToSearch)]
+    fn wait_to_search() -> Promise;
 }
 
 #[derive(Clone)]
 struct SaleItem {
+    key: u32,
     product: Value,
+    batch: Value,
     quantity: i64,
     discount: discounts::Draft,
+}
+impl SaleItem {
+    fn limit(&self, quote: bool) -> i64 {
+        if quote { 1_000_000 } else { n(&self.batch, "available").min(1_000_000) }
+    }
 }
 #[derive(Clone)]
 struct PurchaseItem {
@@ -50,6 +60,11 @@ struct State {
     query: String,
     page: i64,
     generation: u32,
+    search_generation: u32,
+    lookup_generation: u32,
+    line_sequence: u32,
+    batch_request: u32,
+    batch_picker: Option<cart::Picker>,
     loading: bool,
     busy: bool,
     problem: String,
@@ -66,13 +81,14 @@ struct State {
     lookup_q: String,
     report_from: String,
     report_to: String,
+    payment_month: String,
+    payment_status: String,
     purchase: Vec<PurchaseItem>,
     supplier: String,
     purchase_account: String,
 }
 impl State {
     fn role(&self) -> &str { s(&self.user, "role") }
-    fn demo_guest(&self) -> bool { self.role() == "demo" }
     fn allows(&self, permission: &str) -> bool {
         items(&self.user["permissions"]).iter().any(|item| item.as_str() == Some(permission))
     }
@@ -82,10 +98,10 @@ impl State {
     fn required_password(&self) -> bool { self.user["must_change"].as_bool().unwrap_or(false) }
     fn available(&self, route: &str) -> bool {
         if self.role() == "platform" {
-            return matches!(route, "platform" | "payment" | "account");
+            return matches!(route, "platform" | "payment" | "payment-receipts" | "account");
         }
         if self.locked() {
-            return route == "account" || (self.role() == "owner" && route == "subscription");
+            return route == "account" || (self.role() == "owner" && matches!(route, "subscription" | "subscription-receipts"));
         }
         match route {
             "overview" | "account" | "document" => true,
@@ -98,7 +114,7 @@ impl State {
             "quotations" | "quotation" => self.allows("pos") || self.allows("sales"),
             "reports" => ui::extras::report_types(self).next().is_some(),
             "staff" | "receipt-settings" => self.role() == "owner",
-            "subscription" => self.role() == "owner" && self.user["demo_store"] != true,
+            "subscription" | "subscription-receipts" => self.role() == "owner",
             _ => false,
         }
     }
@@ -158,14 +174,6 @@ async fn api(method: &str, path: &str, body: Value) -> Result<Value, ApiError> {
         Err(ApiError { status, message: if message.is_empty() { "Store Core could not reach the server.".into() } else { message.into() } })
     }
 }
-fn switch_session(user: Value, route: &str) {
-    close_dialog();
-    change(|state| {
-        let generation = state.generation.wrapping_add(1);
-        *state = State { user, page: 1, generation, ..State::default() };
-    });
-    go(route);
-}
 fn clear_session() {
     close_dialog();
     change(|state| {
@@ -190,13 +198,13 @@ fn go(route: &str) {
 }
 fn render() {
     if let Some(app) = element("app") {
-        app.set_inner_html(&state(ui::render));
+        render_markup(&app, &state(ui::render));
     }
 }
 fn close_dialog() { if let Some(dialog) = dialog() { dialog.close(); } }
 fn show_dialog(title: &str, body: &str) {
     if let Some(dialog) = dialog() {
-        dialog.set_inner_html(&format!(r#"<div class="dialog-head"><h2 id="dialog-title">{}</h2><button type="button" class="icon-btn" data-act="close" aria-label="Close">×</button></div>{}"#, esc(title), body));
+        render_markup(dialog.as_ref(), &format!(r#"<div class="dialog-head"><h2 id="dialog-title">{}</h2><button type="button" class="icon-btn" data-act="close" aria-label="Close">×</button></div>{}"#, esc(title), body));
         if !dialog.open() { let _ = dialog.show_modal(); }
     }
 }
@@ -222,6 +230,11 @@ fn navigate() {
             state.query.clear();
             state.report_from.clear();
             state.report_to.clear();
+            state.payment_month.clear();
+            state.payment_status.clear();
+            state.search_generation = state.search_generation.wrapping_add(1);
+            state.lookup_generation = state.lookup_generation.wrapping_add(1);
+            state.batch_request = state.batch_request.wrapping_add(1);
             state.page = 1;
             state.data = Value::Null;
             state.accounts = Value::Null;
@@ -231,7 +244,7 @@ fn navigate() {
     reload();
 }
 
-async fn load_route(route: &str, selected: &str, q: &str, page: i64, dates: (&str, &str)) -> Result<(Value, Option<Value>), ApiError> {
+async fn load_route(route: &str, selected: &str, q: &str, page: i64, dates: (&str, &str), payment: (&str, &str)) -> Result<(Value, Option<Value>), ApiError> {
     let search = format!("page={}&q={}", page, query(q));
     let (path, accounts) = match route {
         "overview" => ("/api/overview".into(), false),
@@ -255,6 +268,8 @@ async fn load_route(route: &str, selected: &str, q: &str, page: i64, dates: (&st
         "payment" => ("/api/platform/payment".into(), false),
         "staff" => (format!("/api/staff?page={}", page), false),
         "subscription" => ("/api/subscription".into(), false),
+        "subscription-receipts" => (format!("/api/subscription/receipts?page={}", page), false),
+        "payment-receipts" => (format!("/api/platform/payment-receipts?page={}&month={}&status={}", page, query(payment.0), query(payment.1)), false),
         _ => return Ok((Value::Null, None)),
     };
     let data = api("GET", &path, Value::Null).await?;
@@ -263,15 +278,15 @@ async fn load_route(route: &str, selected: &str, q: &str, page: i64, dates: (&st
 }
 
 fn reload() {
-    let (generation, route, selected, search, page, from, to) = change(|state| {
+    let (generation, route, selected, search, page, from, to, month, status) = change(|state| {
         state.loading = true;
         state.problem.clear();
         state.generation = state.generation.wrapping_add(1);
-        (state.generation, state.page_name().to_owned(), state.selected().to_owned(), state.query.clone(), state.page, state.report_from.clone(), state.report_to.clone())
+        (state.generation, state.page_name().to_owned(), state.selected().to_owned(), state.query.clone(), state.page, state.report_from.clone(), state.report_to.clone(), state.payment_month.clone(), state.payment_status.clone())
     });
     render();
     spawn_local(async move {
-        let result = load_route(&route, &selected, &search, page, (&from, &to)).await;
+        let result = load_route(&route, &selected, &search, page, (&from, &to), (&month, &status)).await;
         if !state(|state| state.generation == generation) { return; }
         match result {
             Ok((data, accounts)) => change(|state| {
@@ -346,11 +361,6 @@ pub fn run() -> Result<(), JsValue> {
         if let Ok(user) = api("GET", "/api/session", Value::Null).await {
             change(|state| state.user = user);
             navigate();
-        } else if window().location().pathname().ok().as_deref() == Some("/demo") {
-            match api("POST", "/api/demo", json!({})).await {
-                Ok(user) => { change(|state| state.user = user); navigate(); }
-                Err(error) => { change(|state| state.inline_error = error.message); render(); }
-            }
         } else { render(); }
     });
     Ok(())

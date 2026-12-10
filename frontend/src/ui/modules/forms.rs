@@ -104,7 +104,6 @@ pub(crate) fn dialog_content(state: &State, action: &str, id: &str) -> Option<(S
         "new-customer" | "pos-customer" => ("Add customer", extras::customer_fields(&Value::Null), "Add customer"),
         "edit-customer" => ("Edit customer", extras::customer_fields(&state.data), "Save customer"),
         "collect-debt" => return Some(("Record debt payment".into(), extras::collect_form(state, id))),
-        "bill-discount" | "line-discount" => return super::checkout::discount_form(state, id),
         "edit-product" => ("Edit product", product_fields(item), "Save product"),
         "edit-batch" => ("Edit batch", batch_fields(item), "Save batch"),
         "new-staff" => ("Add staff member", staff_fields(&Value::Null), "Create account"),
@@ -112,6 +111,8 @@ pub(crate) fn dialog_content(state: &State, action: &str, id: &str) -> Option<(S
         "reset-staff" | "reset-owner" => ("Reset password", password(), "Reset password"),
         "new-store" => ("Register store", store_fields(&Value::Null), "Register store"),
         "edit-store" => ("Edit subscription", store_fields(item), "Save subscription"),
+        "delete-store" if !item.is_null() => return Some(payments::delete_dialog(item)),
+        "review-receipt" if !item.is_null() => return Some(payments::review_dialog(item)),
         "purchase-item" => ("Add purchase item", purchase_item_fields(), "Add item"),
         "new-account" => ("Add account",
             text("Account name", "name", "", 150)
@@ -133,7 +134,7 @@ pub(super) fn payment(state: &State) -> String {
         + &field("Account number or IBAN", "account", "text", s(row, "account"), r#"maxlength="100""#)
         + &format!(r#"<label class="field"><span>Payment instructions</span><textarea name="instructions" maxlength="500" rows="3">{}</textarea></label>"#, val(row, "instructions"))
         + &records::qr(row)
-        + &field("Bank QR code (PNG, JPEG or WebP, up to 500 KB)", "qr", "file", "", r#"accept="image/png,image/jpeg,image/webp""#)
+        + &field("Bank QR image (JPG, PNG, or WebP)", "qr", "file", "", r#"accept=".jpg,.jpeg,.png,.webp,image/png,image/jpeg,image/pjpeg,image/webp""#)
         + &if records::qr(row).is_empty() { String::new() } else { check("Remove the current QR code", "remove_qr", false) };
     block("Renewal payment details", "", &form("payment", "", &fields, "Save payment details"))
 }

@@ -7,7 +7,10 @@ const indexes = [
   ['batches_product', 'batches', 'store_id, product_id, expiry, received'],
   ['documents_history', 'documents', 'store_id, kind, created_at'],
   ['ledger_history', 'ledger', 'store_id, created_at'],
-  ['stock_history', 'stock_events', 'batch_id, created_at'], ['customer_store', 'customers', 'store_id, name'], ['quotes_history', 'quotations', 'store_id, created_at'], ['customer_payments_history', 'customer_payments', 'store_id, customer_id, created_at'], ['closing_history', 'cash_closings', 'store_id, business_date'], ['ledger_account_history', 'ledger', 'store_id, account_id, created_at']
+  ['stock_history', 'stock_events', 'batch_id, created_at'], ['customer_store', 'customers', 'store_id, name'],
+  ['quotes_history', 'quotations', 'store_id, created_at'], ['customer_payments_history', 'customer_payments', 'store_id, customer_id, created_at'],
+  ['closing_history', 'cash_closings', 'store_id, business_date'], ['ledger_account_history', 'ledger', 'store_id, account_id, created_at'],
+  ['subscription_receipt_review', 'subscription_receipts', 'status, submitted_at']
 ];
 const migrations = schema.split(';').map(statement => statement.trim()).filter(Boolean);
 function sqlSession(connection, sqlite) {

@@ -1,21 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { hashPassword, requireRole, resetPassword } from './auth.mjs';
-import { demoStore, isDemoStore, publicDemoStore } from './demo-accounts.mjs';
+import { deleteStore } from './deletion.mjs';
+import { decodeUpload } from './uploads.mjs';
 import { choice, date, email, field, id, money, normalizePermissions, pageOf, integer, reject, selectRow } from './validation.mjs';
 
 const blankPayment = { bank: '', holder: '', account: '', instructions: '', has_qr: false };
-function qrImage(value) {
-  if (value === '') return '';
-  if (typeof value !== 'string' || value.length > 700_000) reject(400, 'Use a PNG, JPEG or WebP QR image under 500 KB.');
-  const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
-  if (!match) reject(400, 'Use a PNG, JPEG or WebP QR image.');
-  const bytes = Buffer.from(match[2], 'base64');
-  const valid = match[1] === 'png' ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
-    : match[1] === 'jpeg' ? bytes.subarray(0, 3).toString('hex') === 'ffd8ff'
-      : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
-  if (!valid || bytes.length > 500_000) reject(400, 'Use a valid QR image under 500 KB.');
-  return value;
-}
 async function payment(db) {
   const row = await db.one("SELECT bank, holder, account, instructions, CASE WHEN qr <> '' THEN 1 ELSE 0 END AS has_qr FROM payment_settings WHERE id = 1");
   return row || blankPayment;
@@ -24,7 +13,7 @@ export function administration(api, db) {
   api.get('/platform/stores', async (req, res) => {
     requireRole(req, 'platform');
     const page = integer(req.query.page ?? '1', 'Page', 1, 10000);
-    const rows = await db.all("SELECT s.*, u.id AS owner_id, u.name AS owner_name, u.email AS owner_email FROM stores s JOIN users u ON u.store_id = s.id AND u.role = 'owner' WHERE s.id NOT IN (?, ?) ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?", [demoStore, publicDemoStore, 41, (page - 1) * 40]);
+    const rows = await db.all("SELECT s.*, u.id AS owner_id, u.name AS owner_name, u.email AS owner_email FROM stores s JOIN users u ON u.store_id = s.id AND u.role = 'owner' ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?", [41, (page - 1) * 40]);
     res.json(pageOf(rows, page, 40));
   });
   api.post('/platform/stores', async (req, res) => {
@@ -48,7 +37,6 @@ export function administration(api, db) {
   api.put('/platform/stores/:id', async (req, res) => {
     requireRole(req, 'platform');
     const storeId = id(req.params.id);
-    if (isDemoStore(storeId)) reject(403, 'Demo subscriptions are managed by Store Core.');
     const body = req.body;
     const name = field(body.name, 'Store name');
     const expiry = date(body.expiry, 'Expiry date');
@@ -63,13 +51,16 @@ export function administration(api, db) {
   api.post('/platform/stores/:id/reset', async (req, res) => {
     requireRole(req, 'platform');
     const storeId = id(req.params.id);
-    if (isDemoStore(storeId)) reject(403, 'Demo sign-in is managed by Store Core.');
     const hash = await hashPassword(req.body.password);
     await db.transaction(async tx => {
       const owner = selectRow(await tx.one("SELECT id FROM users WHERE store_id = ? AND role = 'owner'" + tx.lock, [storeId]), 'Store owner');
       await resetPassword(tx, owner.id, hash);
     });
     res.json({ ok: true });
+  });
+  api.delete('/platform/stores/:id', async (req, res) => {
+    requireRole(req, 'platform');
+    res.json(await deleteStore(db, id(req.params.id), req.body.confirmation));
   });
   api.get('/platform/payment', async (req, res) => {
     requireRole(req, 'platform');
@@ -80,7 +71,7 @@ export function administration(api, db) {
     const body = req.body;
     const values = [field(body.bank, 'Bank', 150, false), field(body.holder, 'Account holder', 150, false),
       field(body.account, 'Account number or IBAN', 100, false), field(body.instructions, 'Instructions', 500, false)];
-    const newQr = Object.hasOwn(body, 'qr') ? qrImage(body.qr) : null;
+    const newQr = Object.hasOwn(body, 'qr') ? (body.qr === '' ? '' : decodeUpload(body.qr).data) : null;
     await db.transaction(async tx => {
       const prior = await tx.one('SELECT id FROM payment_settings WHERE id = 1' + tx.lock);
       if (!prior) await tx.run('INSERT INTO payment_settings VALUES (1, ?, ?, ?, ?, ?)', [...values, newQr || '']);
@@ -90,11 +81,10 @@ export function administration(api, db) {
   });
   api.get('/subscription', async (req, res) => {
     requireRole(req, 'owner');
-    if (req.user.demo_store) reject(403, 'Live payment details are unavailable in the demo store.');
     res.json({ ...req.user.subscription, ...await payment(db) });
   });
   api.get('/payment-qr', async (req, res) => {
-    if (req.user.demo_store || !['owner', 'platform'].includes(req.user.role)) reject(403, 'You do not have access to payment details.');
+    if (!['owner', 'platform'].includes(req.user.role)) reject(403, 'You do not have access to payment details.');
     const row = await db.one('SELECT qr FROM payment_settings WHERE id = 1');
     if (!row?.qr) reject(404, 'Payment QR has not been set.');
     const separator = row.qr.indexOf(',');

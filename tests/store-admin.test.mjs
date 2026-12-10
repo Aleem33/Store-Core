@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createApp } from '../server/app.mjs';
+import { removeDemoStores } from '../server/deletion.mjs';
+
+test('monthly payment proof, JPG aliases, selected batches, and confirmed store deletion', async t => {
+  const { app, db } = await createApp({ SQLITE_PATH: ':memory:', OWNER_EMAIL: 'platform@example.test', OWNER_INITIAL_PASSWORD: 'platform-test-pass' });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); await db.close(); });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  function client() {
+    let cookie = '';
+    return async (path, method = 'GET', body, expected = 200) => {
+      const response = await fetch(origin + path, { method, headers: { cookie, ...(body ? { 'content-type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined });
+      if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+      const contentType = response.headers.get('content-type') || '';
+      const data = contentType.includes('json') ? await response.json() : Buffer.from(await response.arrayBuffer());
+      assert.equal(response.status, expected, Buffer.isBuffer(data) ? data.subarray(0, 256).toString() : JSON.stringify(data));
+      return data;
+    };
+  }
+  const platform = client();
+  const admin = await platform('/api/login', 'POST', { email: 'platform@example.test', password: 'platform-test-pass' });
+  await platform('/api/password', 'POST', { current_password: 'platform-test-pass', new_password: 'platform-test-verified' });
+  assert.equal(admin.role, 'platform');
+  const createStore = (name, expiry = '2099-01-01') =>
+    platform('/api/platform/stores', 'POST', { name, owner_name: name, email: name.toLowerCase() + '@example.test', password: 'initial-test', expiry, due: '500' }, 201);
+  const northStore = await createStore('North');
+  const southStore = await createStore('South', '2000-01-01');
+  async function signInStore(name) {
+    const store = client();
+    await store('/api/login', 'POST', { email: name + '@example.test', password: 'initial-test' });
+    await store('/api/password', 'POST', { current_password: 'initial-test', new_password: 'new-test-pw' });
+    return store;
+  }
+  const north = await signInStore('north');
+  const south = await signInStore('south');
+
+  const jpeg = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex');
+  const jpgAlias = 'data:image/jpg;base64,' + jpeg.toString('base64');
+  await platform('/api/platform/payment', 'PUT', { bank: 'Test Bank', qr: jpgAlias });
+  assert.deepEqual(await north('/api/payment-qr'), jpeg);
+  assert.deepEqual(await south('/api/payment-qr'), jpeg);
+  await platform('/api/platform/payment', 'PUT', { bank: 'Test Bank', qr: 'data:image/jpeg;base64,SGVsbG8=' }, 400);
+  const month = admin.today.slice(0, 7);
+  const proof = await south('/api/subscription/receipts', 'POST', { billing_month: month, receipt: jpgAlias }, 201);
+  assert.equal(proof.status, 'submitted');
+  assert.equal((await north('/api/subscription/receipts')).items.length, 0);
+  await north('/api/subscription/receipts/' + proof.id + '/file', 'GET', undefined, 404);
+  await south('/api/platform/payment-receipts', 'GET', undefined, 403);
+  const matching = await platform('/api/platform/payment-receipts?month=' + month + '&status=submitted');
+  assert.equal(matching.items[0].store_name, 'South');
+  assert.deepEqual(await platform('/api/subscription/receipts/' + proof.id + '/file'), jpeg);
+  await platform('/api/platform/payment-receipts/' + proof.id, 'PUT', { status: 'confirmed', review_note: 'Payment matched' });
+  assert.equal((await south('/api/subscription/receipts')).items[0].status, 'confirmed');
+  await south('/api/subscription/receipts', 'POST', { billing_month: month, receipt: jpgAlias }, 409);
+  assert.equal((await south('/api/subscription')).expiry, '2000-01-01');
+
+  const [cash] = await north('/api/accounts');
+  const product = await north('/api/products', 'POST', { name: 'Tea', price: '100', barcode: '123456789', reorder_level: 0 }, 201);
+  const invoice = await north('/api/purchases', 'POST', { contact: 'Distributor', items: [
+    { product_id: product.id, quantity: 2, unit_cost: '50', lot: 'EARLY', expiry: '2090-01-01' },
+    { product_id: product.id, quantity: 6, unit_cost: '50', lot: 'LATER', expiry: '2091-01-01' },
+    { product_id: product.id, quantity: 50, unit_cost: '50', lot: 'EXPIRED', expiry: '2000-01-01' }
+  ] }, 201);
+  const batches = (await north('/api/products/' + product.id + '/sale-batches')).items;
+  assert.deepEqual(batches.map(item => item.lot), ['EARLY', 'LATER']);
+  await north('/api/sales', 'POST', { account_id: cash.id, items: [{ product_id: product.id, batch_id: batches[0].id, quantity: 3 }] }, 409);
+  const customer = await north('/api/customers', 'POST', { name: 'Test Customer' }, 201);
+  await north('/api/receipt-settings', 'PUT', { name: 'North receipts', paper: 'thermal58', auto_print: true });
+  const sale = await north('/api/sales', 'POST', { account_id: cash.id, customer_id: customer.id, paid: '250', items: [
+    { product_id: product.id, batch_id: batches[0].id, quantity: 1, discount: { mode: 'percent', value: '10' } },
+    { product_id: product.id, batch_id: batches[1].id, quantity: 3, discount: { mode: 'pkr', value: '15' } }
+  ], discount: { mode: 'pkr', value: '5' } }, 201);
+  assert.equal(sale.total_cents, 37000);
+  assert.deepEqual(sale.print, { paper: 'thermal58', auto_print: true });
+  const details = await north('/api/documents/' + sale.id);
+  assert.equal(details.items.find(item => item.lot === 'LATER').quantity, 3);
+  await north('/api/customers/' + customer.id + '/payments', 'POST', { account_id: cash.id, amount: '25' }, 201);
+  await north('/api/documents/' + sale.id + '/return', 'POST', { items: [{ line_id: details.items[0].id, quantity: 1 }] }, 201);
+  await north('/api/quotations', 'POST', { customer_id: customer.id, items: [{ product_id: product.id, quantity: 5 }] }, 201);
+  await north('/api/cash-closings', 'POST', { account_id: cash.id, business_date: admin.today, counted: '200' }, 201);
+  const current = (await north('/api/batches')).items.find(row => row.lot === 'LATER');
+  await north('/api/batches/' + current.id, 'PUT', { lot: current.lot, expiry: current.expiry, delta: '1', reason: 'Test stock count' });
+  await north('/api/subscription/receipts', 'POST', { billing_month: month, receipt: jpgAlias }, 201);
+  await north('/api/platform/stores/' + northStore.id, 'DELETE', { confirmation: 'North' }, 403);
+  await platform('/api/platform/stores/' + northStore.id, 'DELETE', { confirmation: 'wrong' }, 400);
+  await platform('/api/platform/stores/' + northStore.id, 'DELETE', { confirmation: 'North' });
+  await north('/api/session', 'GET', undefined, 401);
+  assert.equal(await db.one('SELECT id FROM documents WHERE id = ?', [invoice.id]), undefined);
+  assert.equal(await db.one('SELECT id FROM products WHERE id = ?', [product.id]), undefined);
+  assert.deepEqual((await platform('/api/platform/stores')).items.map(row => row.id), [southStore.id]);
+  assert.deepEqual(await platform('/api/subscription/receipts/' + proof.id + '/file'), jpeg);
+  await createStore('North');
+
+  for (const id of ['017b5327-0cf6-48b3-b213-7ca591c224ae', '4dfb03c9-52f0-4fac-8146-a9bdf7b680b4']) {
+    await db.run('INSERT INTO stores VALUES (?, ?, ?, ?, ?, ?)', [id, 'Old sample', '2099-01-01', 0, 'active', new Date().toISOString()]);
+  }
+  await removeDemoStores(db);
+  await removeDemoStores(db);
+  assert.equal((await platform('/api/platform/stores')).items.length, 2);
+});

@@ -3,6 +3,7 @@ mod checkout;
 mod records;
 use super::*;
 pub(crate) use forms::{dialog_content, form};
+pub(crate) use checkout::{cart_button_label, cart_line_amount, cart_summary, cart_total};
 
 pub(crate) fn view(state: &State) -> String {
     match state.page_name() {
@@ -18,6 +19,8 @@ pub(crate) fn view(state: &State) -> String {
         "staff" => records::staff(state),
         "payment" => forms::payment(state),
         "subscription" => records::subscription(state),
+        "subscription-receipts" => payments::owner(state),
+        "payment-receipts" => payments::platform(state),
         "customers" => extras::customers(state),
         "customer" => extras::customer(state),
         "cash-closings" => extras::closings(state),
@@ -71,6 +74,5 @@ fn account(state: &State) -> String {
         val(&state.user, "name"), val(&state.user, "email"), button("Sign out", "logout", "", "btn"));
     let password = form("password", "", &password_fields(), "Save password");
     let profile = if state.available("receipt-settings") { signout + &route_button("Receipt settings", "receipt-settings", "btn") } else { signout };
-    let profile = block("Your profile", "", &profile);
-    if state.user["demo_store"] == true { profile } else { profile + &block("Change password", "", &password) }
+    block("Your profile", "", &profile) + &block("Change password", "", &password)
 }

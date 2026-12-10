@@ -116,3 +116,19 @@ CREATE TABLE IF NOT EXISTS receipt_print_preferences (
   auto_print INTEGER NOT NULL,
   FOREIGN KEY (store_id) REFERENCES stores(id)
 );
+
+CREATE TABLE IF NOT EXISTS subscription_receipts (
+  id VARCHAR(36) PRIMARY KEY,
+  store_id VARCHAR(36) NOT NULL,
+  billing_month VARCHAR(7) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  mime_type VARCHAR(30) NOT NULL,
+  file_base64 MEDIUMTEXT NOT NULL,
+  submitted_at VARCHAR(24) NOT NULL,
+  reviewed_at VARCHAR(24),
+  reviewed_by VARCHAR(36),
+  review_note VARCHAR(300) NOT NULL,
+  UNIQUE (store_id, billing_month),
+  FOREIGN KEY (store_id) REFERENCES stores(id),
+  FOREIGN KEY (reviewed_by) REFERENCES users(id)
+);

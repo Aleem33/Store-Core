@@ -9,6 +9,12 @@ const kinds = ['sale', 'sale_return', 'purchase', 'purchase_return'];
 const labels = { sale: 'SALE', sale_return: 'SR', purchase: 'PUR', purchase_return: 'PR' };
 const permission = kind => kind.startsWith('sale') ? 'sales' : 'purchases';
 const size = 40;
+
+async function sellableBatches(db, store, product, today, batch = null) {
+  const scope = 'SELECT id, lot, expiry, available FROM batches WHERE store_id = ? AND product_id = ? AND available > 0 AND (expiry IS NULL OR expiry >= ?)';
+  const order = ' ORDER BY CASE WHEN expiry IS NULL THEN 1 ELSE 0 END, expiry, received, id';
+  return db.all(scope + (batch ? ' AND id = ?' : '') + order, batch ? [store, product, today, batch] : [store, product, today]);
+}
 function lines(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 100) reject(400, 'Add between 1 and 100 items.');
   if (value.some(item => !item || typeof item !== 'object')) reject(400, 'An item is invalid.');
@@ -47,6 +53,13 @@ async function availableProduct(tx, store, product) {
   return selectRow(await tx.one('SELECT * FROM products WHERE id = ? AND store_id = ? AND enabled = 1', [product, store]), 'Active product');
 }
 export function documents(api, db) {
+  api.get('/products/:id/sale-batches', async (req, res) => {
+    requireAccess(req, 'pos');
+    const product = id(req.params.id, 'Product');
+    const store = req.user.store_id;
+    await availableProduct(db, store, product);
+    res.json({ items: await sellableBatches(db, store, product, req.user.today) });
+  });
   api.get('/documents', async (req, res) => {
     const kind = choice(req.query.kind, kinds, 'Document type');
     requireAccess(req, permission(kind));
@@ -70,7 +83,7 @@ export function documents(api, db) {
   api.post('/sales', async (req, res) => {
     requireAccess(req, 'pos');
     const body = req.body;
-    const input = readCart(body.items);
+    const input = readCart(body.items, true);
     const discount = readDiscount(body.discount);
     const customerId = body.customer_id ? id(body.customer_id, 'Customer') : null;
     const contact = field(body.contact, 'Customer', 150, false) || 'Walk-in customer';
@@ -86,8 +99,10 @@ export function documents(api, db) {
       if (account) await balance(tx, store, account);
       const allocated = [];
       for (const item of priced.products) {
-        const batches = await tx.all('SELECT id, available FROM batches WHERE store_id = ? AND product_id = ? AND available > 0 AND (expiry IS NULL OR expiry >= ?) ORDER BY CASE WHEN expiry IS NULL THEN 1 ELSE 0 END, expiry, received, id',
-          [store, item.product, req.user.today]);
+        const batches = await sellableBatches(tx, store, item.product, req.user.today, item.batch);
+        if (item.batch && (batches[0]?.available ?? 0) < item.quantity) {
+          reject(409, 'The selected batch no longer has enough sellable stock for ' + item.name + '. Choose a different batch or quantity.');
+        }
         let filled = 0;
         for (const batch of batches) {
           const quantity = Math.min(item.quantity - filled, batch.available);

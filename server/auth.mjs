@@ -1,14 +1,11 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { email, permissions, reject, todayAt } from './validation.mjs';
-import { demoGuest, demoOwner, demoStore, isDemoStore, publicDemoStore } from './demo-accounts.mjs';
 
 const derive = promisify(scrypt);
 const fakeHash = '0'.repeat(32) + ':' + '0'.repeat(64);
 const sessionDays = 7;
 const cookieName = 'storecore_session';
-const returnCookie = 'storecore_demo_return';
-const demoTTL = 3600;
 const sessionTTL = sessionDays * 86400;
 const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -28,8 +25,8 @@ async function matchesPassword(password, hash) {
   const actual = await derive(password, salt, 32);
   return timingSafeEqual(actual, Buffer.from(expected, 'hex'));
 }
-function cookie(res, raw, secure, maxAge, name = cookieName) {
-  res.cookie(name, raw, { httpOnly: true, secure, sameSite: 'strict', path: '/', maxAge });
+function cookie(res, raw, secure, maxAge) {
+  res.cookie(cookieName, raw, { httpOnly: true, secure, sameSite: 'strict', path: '/', maxAge });
 }
 export function presentSession(user, timeZone) {
   return {
@@ -37,7 +34,6 @@ export function presentSession(user, timeZone) {
     store_name: user.store_name, permissions: user.role === 'owner' ? permissions : JSON.parse(user.permissions),
     must_change: Boolean(user.must_change), today: todayAt(timeZone),
     receipt_paper: user.receipt_paper || 'a4', auto_print: Boolean(user.auto_print),
-    demo_store: isDemoStore(user.store_id), demo_operator: user.id === demoOwner,
     subscription: user.role === 'owner' ? {
       status: user.store_status, expiry: user.expiry, due_cents: user.due_cents
     } : null,
@@ -45,16 +41,15 @@ export function presentSession(user, timeZone) {
   };
 }
 const userJoin = 'SELECT u.*, s.name AS store_name, s.status AS store_status, s.expiry, s.due_cents, r.paper AS receipt_paper, r.auto_print FROM users u LEFT JOIN stores s ON s.id = u.store_id LEFT JOIN receipt_print_preferences r ON r.store_id = s.id';
-function rawToken(req, name = cookieName) {
-  const pointer = (req.get('cookie') || '').split(';').map(value => value.trim()).find(value => value.startsWith(name + '='));
-  const token = pointer?.slice(name.length + 1);
+function rawToken(req) {
+  const pointer = (req.get('cookie') || '').split(';').map(value => value.trim()).find(value => value.startsWith(cookieName + '='));
+  const token = pointer?.slice(cookieName.length + 1);
   return /^[a-f0-9]{64}$/.test(token || '') ? token : null;
 }
 function tokenFrom(req) {
   const raw = rawToken(req);
   return raw ? digest(raw) : null;
 }
-const nowSeconds = () => Math.floor(Date.now() / 1000);
 export function authFor(db, config) {
   const secure = config.NODE_ENV === 'production';
   const timeZone = config.STORE_TIME_ZONE || 'Asia/Karachi';
@@ -92,7 +87,6 @@ export function authFor(db, config) {
       await tx.run('INSERT INTO sessions VALUES (?, ?, ?)', [digest(raw), user.id, Math.floor(Date.now() / 1000) + sessionTTL]);
     });
     cookie(res, raw, secure, sessionTTL * 1000);
-    if (rawToken(req, returnCookie)) cookie(res, '', secure, 0, returnCookie);
     res.json(presentSession(user, timeZone));
   }
   async function session(req, _res, next) {
@@ -108,11 +102,9 @@ export function authFor(db, config) {
     const token = tokenFrom(req);
     if (token) await db.run('DELETE FROM sessions WHERE token_hash = ?', [token]);
     cookie(res, '', secure, 0);
-    cookie(res, '', secure, 0, returnCookie);
     res.json({ ok: true });
   }
   async function changePassword(req, res) {
-    if (req.user.demo_store) reject(403, 'Demo passwords are managed by Store Core.');
     const current = validatePassword(req.body.current_password);
     if (req.body.new_password === current) reject(400, 'Choose a different password.');
     const updated = await hashPassword(req.body.new_password);
@@ -124,49 +116,7 @@ export function authFor(db, config) {
     });
     res.json({ ok: true });
   }
-  async function startDemo(req, res, operator = false) {
-    if (operator) requireRole(req, 'platform');
-    else limit('demo:' + req.ip, 50);
-    const userId = operator ? demoOwner : demoGuest;
-    const user = await db.one(userJoin + ' WHERE u.id = ? AND u.store_id = ? AND u.enabled = 1', [userId, operator ? demoStore : publicDemoStore]);
-    if (!user || user.store_status !== 'active') reject(503, 'The pharmacy demo is temporarily unavailable.');
-    const saved = operator ? rawToken(req) : null;
-    const currentTime = nowSeconds();
-    const current = tokenFrom(req);
-    const raw = randomBytes(32).toString('hex');
-    const repeat = await db.transaction(async tx => {
-      const prior = current ? await tx.one('SELECT user_id FROM sessions WHERE token_hash = ? AND expires > ?', [current, currentTime]) : null;
-      if (operator && prior?.user_id !== req.user.id) reject(401, 'Sign in to the platform again.');
-      if (!operator && prior && prior.user_id !== demoGuest) reject(409, 'Use a private browser window to open the demo alongside your current sign-in.');
-      if (!operator && prior?.user_id === demoGuest) return true;
-      await tx.run('DELETE FROM sessions WHERE expires <= ?', [currentTime]);
-      await tx.run('INSERT INTO sessions VALUES (?, ?, ?)', [digest(raw), user.id, currentTime + demoTTL]);
-      return false;
-    });
-    if (!repeat) {
-      cookie(res, saved || '', secure, saved ? demoTTL * 1000 : 0, returnCookie);
-      cookie(res, raw, secure, demoTTL * 1000);
-    }
-    res.json(presentSession(user, timeZone));
-  }
-  async function returnFromDemo(req, res) {
-    const saved = rawToken(req, returnCookie);
-    if (req.user.id !== demoOwner || !saved) reject(403, 'Open the platform panel by signing in again.');
-    const currentTime = nowSeconds();
-    const user = await db.transaction(async tx => {
-      const parent = await tx.one(userJoin + " JOIN sessions t ON t.user_id = u.id WHERE t.token_hash = ? AND t.expires > ? AND u.enabled = 1 AND u.role = 'platform' AND u.must_change = 0",
-        [digest(saved), currentTime]);
-      if (!parent) reject(401, 'Your platform session expired. Sign in again.');
-      const remaining = await tx.one('SELECT expires FROM sessions WHERE token_hash = ?', [digest(saved)]);
-      if (!remaining) reject(401, 'Your platform session expired. Sign in again.');
-      await tx.run('DELETE FROM sessions WHERE token_hash = ?', [req.tokenHash]);
-      return { ...parent, expires: remaining.expires };
-    });
-    cookie(res, '', secure, 0, returnCookie);
-    cookie(res, saved, secure, (Number(user.expires) - currentTime) * 1000);
-    res.json(presentSession(user, timeZone));
-  }
-  return { signIn, session, signOut, changePassword, startDemo, returnFromDemo };
+  return { signIn, session, signOut, changePassword };
 }
 export async function provisionOwner(db, config) {
   if (await db.one("SELECT id FROM users WHERE role = 'platform'")) return;

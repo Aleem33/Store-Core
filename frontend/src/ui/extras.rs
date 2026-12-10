@@ -95,7 +95,7 @@ pub(crate) fn customer_picker(search: &str, data: &Value) -> String {
     let mut controls = button("New customer", "pos-customer", "", "btn");
     if current > 1 { controls += &button("Previous", "lookup-page", &(current - 1).to_string(), "btn small"); }
     if data["more"] == true { controls += &button("Next", "lookup-page", &(current + 1).to_string(), "btn small"); }
-    format!(r#"<form class="search" data-form="customer-lookup"><input type="search" name="q" aria-label="Find customer by name or phone" placeholder="Search name or phone" maxlength="100" value="{}"><button class="btn small" type="submit">Search</button></form>{}<div class="row-actions">{}</div>"#,
+    format!(r#"<form class="search" data-form="customer-lookup"><input id="customer-search" data-live-search="customer" type="search" name="q" aria-label="Find customer by name or phone" placeholder="Search name or phone" maxlength="100" value="{}"></form>{}<div class="row-actions">{}</div>"#,
         esc(search), results, controls)
 }
 pub(crate) fn collect_form(state: &State, customer: &str) -> String {
@@ -177,7 +177,7 @@ pub(crate) fn reports(state: &State) -> String {
     let to = s(&state.data, "to");
     let filter = if ranged { format!(r#"<div class="form-grid">{}{}</div>"#,
         field("Start date", "from", "date", from, "required"), field("End date", "to", "date", to, "required")) } else { String::new() };
-    let fields = filter + &field("Filter report", "q", "search", &state.query, r#"maxlength="100""#);
+    let fields = filter + &field("Filter report", "q", "search", &state.query, r#"id="report-search" data-live-search="report" maxlength="100""#);
     let params = format!("from={}&to={}&q={}&", query(from), query(to), query(&state.query));
     let menu = print_menu("report", state.selected(), &params, false);
     let download = format!(r#"<a class="btn primary" href="/api/print/report/{}?{}download=pdf" download>Download PDF</a>"#, esc(state.selected()), esc(&params));

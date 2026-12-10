@@ -1,39 +1,60 @@
 use super::*;
 
+pub(crate) fn cart_total(state: &State) -> Option<discounts::Totals> {
+    let quote = state.selected() == "quote";
+    if state.cart.is_empty() || state.cart.iter().any(|line| line.quantity < 1 || line.quantity > line.limit(quote)) { return None; }
+    discounts::totals(&state.cart, &state.bill_discount)
+}
+pub(crate) fn cart_line_amount(line: &SaleItem) -> String {
+    let gross = n(&line.product, "price_cents").checked_mul(line.quantity).filter(|value| *value >= 0);
+    gross.and_then(|gross| line.discount.cents_off(gross).map(|off| money(gross - off))).unwrap_or_else(|| "—".into())
+}
+pub(crate) fn cart_button_label(state: &State) -> String {
+    cart_total(state).map(|total| format!("View cart · {}", money(total.due))).unwrap_or_else(|| "View cart".into())
+}
+pub(crate) fn cart_summary(state: &State) -> String {
+    let Some(total) = cart_total(state) else {
+        return if state.cart.is_empty() { r#"<div class="total"><span>Total</span><strong>PKR 0.00</strong></div>"#.into() }
+          else { r#"<p class="notice danger" role="status">Check quantities, batch stock, and discounts before continuing.</p>"#.into() };
+    };
+    let discounts = if total.line + total.bill > 0 { format!(
+        r#"<div class="cart-discounts"><span>Subtotal <strong>{}</strong></span><span>Product discounts <strong>{}</strong></span><span>Bill discount <strong>{}</strong></span></div>"#,
+        money(total.subtotal), money(total.line), money(total.bill))
+    } else { String::new() };
+    let credit = if state.selected() != "quote" && !state.sale_paid.is_empty() {
+        discounts::minor_units(&state.sale_paid).filter(|paid| *paid < total.due).map(|paid|
+            format!(r#"<div class="total due"><span>Customer balance</span><strong id="credit-amount">{}</strong></div>"#, money(total.due - paid))).unwrap_or_default()
+    } else { String::new() };
+    format!(r#"{}<div class="total"><span>Total</span><strong>{}</strong></div>{}"#, discounts, money(total.due), credit)
+}
+fn discount_fields(label: &str, value: &discounts::Draft, key: &str) -> String {
+    let labels = option("pkr", "PKR", &value.mode) + &option("percent", "%", &value.mode);
+    format!(r#"<div class="inline-discount"><label class="field"><span>{}</span><input type="number" data-cart-field="{}" name="discount_value" min="0" step="0.01" inputmode="decimal" placeholder="0" value="{}"></label><select aria-label="{} type" data-cart-field="{}" name="discount_mode">{}</select></div>"#,
+        esc(label), key, esc(&value.value), esc(label), key, labels)
+}
+fn cart_row(item: &SaleItem, quote: bool) -> String {
+    let name = s(&item.product, "name");
+    let key = item.key.to_string();
+    let batch = if quote { String::new() } else {
+        let detail = if item.batch.is_null() { "Select a batch".into() }
+            else { format!("Batch {} · {} available", s(&item.batch, "lot"), n(&item.batch, "available")) };
+        format!(r#"<div class="cart-batch"><small>{}</small>{}</div>"#, esc(&detail), button("Change batch", "change-sale-batch", &key, "btn small"))
+    };
+    format!(r#"<div class="cart-row sale-line"><div class="cart-line-title"><div><strong>{}</strong><small>{} each</small></div><strong id="cart-line-{}">{}</strong></div>{}
+      <div class="line-controls"><div class="stepper"><button type="button" data-act="minus-sale" data-value="{}" aria-label="Decrease {} quantity">−</button>
+      <input type="number" name="quantity" data-cart-field="{}" inputmode="numeric" min="1" max="{}" step="1" aria-label="Quantity for {}" value="{}">
+      <button type="button" data-act="plus-sale" data-value="{}" aria-label="Increase {} quantity">+</button></div>{}</div></div>"#,
+      esc(name), money(n(&item.product, "price_cents")), key, cart_line_amount(item), batch,
+      key, esc(name), key, item.limit(quote), esc(name), if item.quantity > 0 { item.quantity.to_string() } else { String::new() },
+      key, esc(name), discount_fields("Product discount", &item.discount, &key))
+}
 pub(super) fn checkout(state: &State) -> String {
     let quote = state.selected() == "quote";
     let shortcuts = ["sales", "sale-returns", "purchases", "purchase-returns", "inventory", "batches", "finance", "customers", "quotations", "reports"].into_iter()
         .filter(|route| state.available(route)).map(|route| link(route, "")).collect::<String>();
     let shortcuts = format!(r#"<nav class="quick-nav" aria-label="Point of sale shortcuts">{}</nav>"#, shortcuts);
-    let mut positions = String::new();
-    let mut count = 0;
-    for item in &state.cart {
-        let id = val(&item.product, "id");
-        let quantity = item.quantity;
-        let unit = n(&item.product, "price_cents");
-        let gross = unit * quantity;
-        let discount = item.discount.cents_off(gross);
-        let details = if discount.unwrap_or(0) > 0 { format!("{} each · {} off", money(unit), money(discount.unwrap_or(0))) }
-            else { format!("{} each", money(unit)) };
-        count += quantity;
-        positions += &format!(r#"<div class="item-row cart-row"><div><strong>{}</strong><small>{}</small>{}</div><div class="cart-end"><strong>{}</strong><div class="stepper"><button type="button" data-act="minus-sale" data-value="{}" aria-label="Decrease quantity">−</button><span>{}</span><button type="button" data-act="plus-sale" data-value="{}" aria-label="Increase quantity">+</button></div></div></div>"#,
-            val(&item.product, "name"), details, button("Product discount", "line-discount", &id, "btn small"),
-            money(gross - discount.unwrap_or(0)), id, quantity, id);
-    }
-    if positions.is_empty() { positions = empty("Your cart is empty", "Select a product or scan its barcode."); }
-    let priced = discounts::totals(&state.cart, &state.bill_discount);
-    let summary = if let Some(total) = &priced {
-        let subtotal = if total.line + total.bill > 0 {
-            format!(r#"<div class="cart-discounts"><span>Subtotal <strong>{}</strong></span><span>Product discounts <strong>{}</strong></span><span>Bill discount <strong>{}</strong></span></div>"#,
-                money(total.subtotal), money(total.line), money(total.bill))
-        } else { String::new() };
-        let outstanding = if !quote {
-            let due = discounts::minor_units(&state.sale_paid).filter(|amount| !state.sale_paid.is_empty() && *amount < total.due).map(|amount| total.due - amount);
-            format!(r#"<div id="credit-balance" class="total due"{}><span>Customer balance</span><strong id="credit-amount">{}</strong></div>"#,
-                if due.is_none() { " hidden" } else { "" }, money(due.unwrap_or_default()))
-        } else { String::new() };
-        format!(r#"{}<div class="total"><span>Total</span><strong>{}</strong></div>{}"#, subtotal, money(total.due), outstanding)
-    } else { r#"<p class="notice danger">Review the discount amounts and quantities.</p>"#.into() };
+    let positions = if state.cart.is_empty() { empty("Your cart is empty", "Select a product or scan its barcode.") }
+        else { state.cart.iter().map(|item| cart_row(item, quote)).collect::<String>() + &discount_fields("Bill discount", &state.bill_discount, "bill") };
     let selected = !state.sale_customer.is_null();
     let customer = if selected {
         format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div>{}{}</div>"#,
@@ -51,25 +72,15 @@ pub(super) fn checkout(state: &State) -> String {
             + &field("Amount paid (PKR, optional)", "sale_paid", "number", &state.sale_paid, r#"inputmode="decimal" min="0" step="0.01" placeholder="Pay in full""#)
             + r#"<p class="field-hint">Enter zero for a credit sale. Select a registered customer for any unpaid balance.</p>"#
     };
-    let label = if state.demo_guest() { "Preview only" } else if quote { "Create quotation" } else { "Complete sale" };
-    let form = format!(r#"<form class="stack checkout" data-form="{}">{}{}{}{}<button type="submit" class="btn primary"{}>{}</button></form>"#,
-        if quote { "quote" } else { "checkout" },
-        if count > 0 { button("Bill discount", "bill-discount", "", "btn") } else { String::new() },
-        summary, customer, detail, disabled(state.demo_guest() || count == 0 || state.busy || priced.is_none()), label);
-    let cart = block(if quote { "Quotation items" } else { "Current sale" }, &format!("{} {}", count, if count == 1 { "unit" } else { "units" }), &(positions + &form));
+    let form = format!(r#"<div id="cart-pricing">{}</div><form class="stack checkout" data-form="{}">{}{}<button id="submit-cart" type="submit" class="btn primary"{}>{}</button></form>"#,
+        cart_summary(state), if quote { "quote" } else { "checkout" }, customer, detail,
+        disabled(state.busy || cart_total(state).is_none()), if quote { "Create quotation" } else { "Complete sale" });
+    let cart = block(if quote { "Quotation items" } else { "Current sale" }, "", &(positions + &form));
     let last = if !quote && !state.last_receipt.is_null() {
         let id = s(&state.last_receipt, "id");
         format!(r#"<div class="notice success checkout-notice"><span>Sale {} completed. {}</span>{}</div>"#, val(&state.last_receipt, "reference"),
             route_button("View receipt", &format!("document/{}", id), "text-link"), extras::print_menu("document", id, "", false))
     } else { String::new() };
-    format!(r#"{}{}<div class="split">{}<div id="cart" tabindex="-1">{}</div></div>{}"#, shortcuts, last, catalog(state, true), cart,
-        if count == 0 { String::new() } else { button(&format!("View cart · {}", money(priced.map(|amount| amount.due).unwrap_or_default())), "cart", "", "btn primary cart-float") })
-}
-
-pub(super) fn discount_form(state: &State, id: &str) -> Option<(String, String)> {
-    let (title, draft) = if id.is_empty() { ("Bill discount", &state.bill_discount) }
-        else { ("Product discount", &state.cart.iter().find(|line| s(&line.product, "id") == id)?.discount) };
-    let fields = select("Discount type", "mode", &(option("pkr", "PKR amount", &draft.mode) + &option("percent", "Percentage (%)", &draft.mode)), true)
-        + &field("Discount value", "value", "number", &draft.value, r#"inputmode="decimal" min="0" step="0.01" placeholder="0""#);
-    Some((title.into(), form("discount", id, &fields, "Apply discount")))
+    let float = if state.cart.is_empty() { String::new() } else { format!(r#"<button id="cart-float" type="button" class="btn primary cart-float" data-act="cart">{}</button>"#, cart_button_label(state)) };
+    format!(r#"{}{}<div class="split">{}<div id="cart" tabindex="-1">{}</div></div>{}"#, shortcuts, last, catalog(state, true), cart, float)
 }

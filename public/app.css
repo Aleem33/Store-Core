@@ -259,15 +259,23 @@ dialog::backdrop { background: #0e1b30aa; }
 .report-table th { background: var(--blue-light); }
 .report-nav { margin-bottom: .85rem; }
 .automatic-print-frame { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }
-.demo-launch { padding-top: 16px; }
-.demo-launch a { width: 100%; }
-.demo-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 12px; background: #edf3ff; color: #233d7b; }
-.demo-guest a[href$="/receive"], .demo-guest [data-form="close-cash"],
-.demo-guest button[data-act="new-product"], .demo-guest button[data-act="edit-product"],
-.demo-guest button[data-act="edit-batch"], .demo-guest button[data-act="new-customer"], .demo-guest button[data-act="edit-customer"],
-.demo-guest button[data-act="pos-customer"], .demo-guest button[data-act="collect-debt"],
-.demo-guest button[data-act="ledger"], .demo-guest button[data-act="new-account"],
-.demo-guest button[data-act="return"], .demo-guest button[data-act="pay"] { display: none; }
+.sale-line { display: grid; gap: .5rem; border-bottom: 1px solid var(--line); padding: .7rem 0; }
+.cart-line-title, .cart-batch { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
+.cart-line-title small { display: block; margin-top: .2rem; }
+.cart-batch .btn.small { margin: 0; }
+.line-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+.stepper input { flex: 0 0 64px; width: 64px; text-align: center; min-height: 40px; padding: .25rem; }
+.stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.inline-discount { display: grid; grid-template-columns: minmax(78px, 1fr) 66px; gap: .25rem; align-items: end; max-width: 260px; }
+.inline-discount select { padding: .4rem; }
+.line-controls .inline-discount { flex: 1 1 146px; max-width: none; }
+#cart-pricing { margin: .6rem 0; }
+.sale-line + .inline-discount { margin-top: .75rem; }
+.payment-filter { align-items: end; flex-wrap: wrap; }
+.payment-filter > .field { flex: 1 1 155px; }
+.btn.danger-outline { color: var(--red); border-color: #e9b8c0; }
+.btn.danger-outline:hover { background: #fae9eb; }
+[data-form="delete-store"] .primary { background: #992b39; border-color: #992b39; }
 @media print {
   body { background: #fff; }
   .workspace { display: block; }

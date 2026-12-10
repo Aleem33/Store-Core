@@ -8,23 +8,17 @@ pub(super) fn input(event: Event) {
         else if let Some(select) = field.dyn_ref::<HtmlSelectElement>() { select.value() }
         else if let Some(textarea) = field.dyn_ref::<HtmlTextAreaElement>() { textarea.value() }
         else { return; };
+    if cart::edit(&field, &name, value.clone()) { return; }
+    if event.type_() == "input" {
+        if let Some(kind) = field.get_attribute("data-live-search") {
+            schedule_search(&field, &kind, value);
+            return;
+        }
+    }
     match name.as_str() {
         "sale_contact" => change(|state| state.sale_contact = value),
         "sale_account" => change(|state| state.sale_account = value),
-        "sale_paid" => {
-            change(|state| state.sale_paid = value);
-            if let Some(summary) = element("credit-balance") {
-                let due = state(|state| {
-                    let paid = discounts::minor_units(&state.sale_paid)?;
-                    let total = discounts::totals(&state.cart, &state.bill_discount)?.due;
-                    (!state.sale_paid.is_empty() && paid < total).then_some(total - paid)
-                });
-                if let Some(due) = due {
-                    let _ = summary.remove_attribute("hidden");
-                    if let Some(amount) = element("credit-amount") { amount.set_text_content(Some(&money(due))); }
-                } else { let _ = summary.set_attribute("hidden", ""); }
-            }
-        }
+        "sale_paid" => { change(|state| state.sale_paid = value); cart::refresh_totals(); }
         "quote_valid" => change(|state| state.quote_valid = value),
         "quote_note" => change(|state| state.quote_note = value),
         "supplier" => change(|state| state.supplier = value),
@@ -36,37 +30,6 @@ pub(super) fn input(event: Event) {
             }
         }
         _ => {}
-    }
-}
-
-fn add_sale(product: Value) {
-    let stock = if state(|state| state.selected() == "quote") { 1_000_000 } else { n(&product, "stock") };
-    let item = s(&product, "id").to_owned();
-    let outcome = change(|state| {
-        if let Some(line) = state.cart.iter_mut().find(|line| s(&line.product, "id") == item) {
-            if line.quantity >= stock { return false; }
-            line.quantity += 1;
-            line.product = product;
-        } else {
-            if stock <= 0 || state.cart.len() >= 100 { return false; }
-            state.cart.push(SaleItem { product, quantity: 1, discount: discounts::Draft::default() });
-        }
-        true
-    });
-    if outcome { render(); }
-    else { tell("Check available stock or the 100-item cart limit.", true); }
-}
-
-fn adjust_sale(id: &str, delta: i64) {
-    let product = state(|state| state.cart.iter().find(|item| s(&item.product, "id") == id).map(|item| item.product.clone()));
-    if delta > 0 {
-        if let Some(product) = product { add_sale(product); }
-    } else {
-        change(|state| {
-            if let Some(line) = state.cart.iter_mut().find(|item| s(&item.product, "id") == id) { line.quantity -= 1; }
-            state.cart.retain(|line| line.quantity > 0);
-        });
-        render();
     }
 }
 
@@ -82,7 +45,7 @@ fn scan(pos: bool, target: String) {
         } else {
             spawn_local(async move {
                 match find_barcode(&code).await {
-                    Ok(Some(product)) if state(|state| state.page_name() == "pos") => add_sale(product),
+                    Ok(Some(product)) if state(|state| state.page_name() == "pos") => cart::request_batch(product, None),
                     Ok(_) => tell("No matching active product was found.", true),
                     Err(error) => failed(error),
                 }
@@ -136,72 +99,80 @@ fn document_dialog(action: &str) {
     });
 }
 fn lookup_customers(q: String, page: i64) {
+    let generation = change(|state| {
+        state.lookup_q = q.clone();
+        state.lookup_generation = state.lookup_generation.wrapping_add(1);
+        state.lookup_generation
+    });
     spawn_local(async move {
-        match api("GET", &format!("/api/customers?lookup=1&q={}&page={}", query(&q), page), Value::Null).await {
-            Ok(data) if state(|state| state.page_name() == "pos") => {
+        let result = api("GET", &format!("/api/customers?lookup=1&q={}&page={}", query(&q), page), Value::Null).await;
+        if !state(|state| state.page_name() == "pos" && state.lookup_generation == generation) { return; }
+        match result {
+            Ok(data) => {
                 show_dialog("Select customer", &ui::extras::customer_picker(&q, &data));
-                change(|state| { state.lookup_q = q; state.lookup = data; });
+                change(|state| state.lookup = data);
             }
-            Ok(_) => {}
             Err(error) => failed(error),
         }
     });
 }
-fn set_discount(form: &HtmlFormElement, id: &str, body: &Value) {
-    let discount = discounts::Draft { mode: s(body, "mode").into(), value: s(body, "value").into() };
-    let accepted = change(|state| {
-        if id.is_empty() {
-            if discounts::totals(&state.cart, &discount).is_none() { return false; }
-            state.bill_discount = discount;
-        } else {
-            let Some(line) = state.cart.iter_mut().find(|line| s(&line.product, "id") == id) else { return false; };
-            let gross = n(&line.product, "price_cents") * line.quantity;
-            if discount.cents_off(gross).is_none() { return false; }
-            line.discount = discount;
+fn schedule_search(target: &Element, kind: &str, value: String) {
+    if kind == "customer" {
+        let generation = change(|state| {
+            state.lookup_q = value.clone();
+            state.lookup_generation = state.lookup_generation.wrapping_add(1);
+            state.lookup_generation
+        });
+        spawn_local(async move {
+            let _ = JsFuture::from(wait_to_search()).await;
+            if state(|state| state.lookup_generation == generation) && dialog().is_some_and(|dialog| dialog.open()) {
+                lookup_customers(value, 1);
+            }
+        });
+        return;
+    }
+    let report_dates = if kind == "report" {
+        let form = target.closest("form").ok().flatten().and_then(|form| form.dyn_into::<HtmlFormElement>().ok());
+        form.map(|form| {
+            let data = extract(&form);
+            (s(&data, "from").to_owned(), s(&data, "to").to_owned())
+        })
+    } else { None };
+    let generation = change(|state| {
+        state.query = value;
+        state.page = 1;
+        state.generation = state.generation.wrapping_add(1);
+        state.search_generation = state.search_generation.wrapping_add(1);
+        if let Some((from, to)) = report_dates {
+            if from.is_empty() || from <= to { state.report_from = from; state.report_to = to; }
         }
-        true
+        state.search_generation
     });
-    if accepted { close_dialog(); render(); }
-    else { error_in_form(form, "Discounts must be within the available amount or 0–100%."); }
+    spawn_local(async move {
+        let _ = JsFuture::from(wait_to_search()).await;
+        if state(|state| state.search_generation == generation) { reload(); }
+    });
 }
 pub(super) fn click(event: Event) {
     let Some(element) = event_target(&event) else { return; };
-    if element.closest("#dialog a").ok().flatten().is_some() { close_dialog(); }
+    if element.closest(r##"#dialog a[href^="#/"]"##).ok().flatten().is_some() { close_dialog(); }
     let Some(control) = element.closest("[data-act]").ok().flatten() else { return; };
     let action = control.get_attribute("data-act").unwrap_or_default();
     let value = control.get_attribute("data-value").unwrap_or_default();
     match action.as_str() {
         "menu" => show_dialog("Modules", &state(ui::menu)),
-        "close" => close_dialog(),
+        "close" => {
+            change(|state| { state.lookup_generation = state.lookup_generation.wrapping_add(1); });
+            close_dialog();
+        }
         "retry" => reload(),
         "cart" => { if let Some(cart) = super::element("cart") { cart.scroll_into_view(); focus("cart"); } }
-        "open-demo" | "return-platform" => {
-            if state(|state| state.busy) { return; }
-            change(|state| state.busy = true);
-            let entering = action == "open-demo";
-            spawn_local(async move {
-                let endpoint = if entering { "/api/platform/demo" } else { "/api/demo/return" };
-                let result = api("POST", endpoint, json!({})).await;
-                change(|state| state.busy = false);
-                match result {
-                    Ok(user) => switch_session(user, if entering { "overview" } else { "platform" }),
-                    Err(error) => failed(error),
-                }
-            });
-        }
-        "copy-demo" => spawn_local(async {
-            if JsFuture::from(copy_demo_link()).await.ok().and_then(|result| result.as_bool()).unwrap_or(false) {
-                tell("Demo link copied.", false);
-            } else {
-                let origin = window().location().origin().unwrap_or_default();
-                show_dialog("Share the pharmacy demo", &ui::field("Public demo link", "link", "url", &format!("{}/demo", origin), "readonly"));
-            }
-        }),
         "customer-lookup" => lookup_customers(String::new(), 1),
         "lookup-page" => lookup_customers(state(|state| state.lookup_q.clone()), value.parse().unwrap_or(1)),
         "choose-customer" => {
             change(|state| {
                 if let Some(customer) = rows(&state.lookup).iter().find(|row| s(row, "id") == value) { state.sale_customer = customer.clone(); }
+                state.lookup_generation = state.lookup_generation.wrapping_add(1);
             });
             close_dialog();
             render();
@@ -215,20 +186,24 @@ pub(super) fn click(event: Event) {
         }
         "logout" => spawn_local(async {
             match api("POST", "/api/logout", json!({})).await {
-                Ok(_) => {
-                    if window().location().pathname().ok().as_deref() == Some("/demo") {
-                        let _ = window().history().and_then(|history| history.replace_state_with_url(&JsValue::NULL, "", Some("/")));
-                    }
-                    clear_session();
-                },
+                Ok(_) => clear_session(),
                 Err(error) => failed(error),
             }
         }),
         "add-sale" => {
-            if let Some(item) = state(|state| rows(&state.data).iter().find(|row| s(row, "id") == value).cloned()) { add_sale(item); }
+            if let Some(item) = state(|state| rows(&state.data).iter().find(|row| s(row, "id") == value).cloned()) { cart::request_batch(item, None); }
         }
-        "plus-sale" => adjust_sale(&value, 1),
-        "minus-sale" => adjust_sale(&value, -1),
+        "change-sale-batch" => {
+            if let Ok(key) = value.parse::<u32>() {
+                if let Some(product) = state(|state| state.cart.iter().find(|line| line.key == key).map(|line| line.product.clone())) {
+                    cart::request_batch(product, Some(key));
+                }
+            }
+        }
+        "choose-batch" => cart::choose_batch(&value),
+        "plus-sale" | "minus-sale" => {
+            if let Ok(key) = value.parse() { cart::adjust(key, if action == "plus-sale" { 1 } else { -1 }); }
+        }
         "scan-pos" => scan(true, String::new()),
         "scan-field" => scan(false, value),
         "batch-events" => batch_events(&value),
@@ -249,7 +224,16 @@ async fn search_products(value: String, is_pos: bool) {
         let result = find_barcode(value.trim()).await;
         if !state(|state| state.generation == generation) { return; }
         match result {
-            Ok(Some(product)) => { add_sale(product); focus("catalog-search"); return; }
+            Ok(Some(product)) => {
+                change(|state| { state.query.clear(); state.page = 1; });
+                if let Some(search) = element("catalog-search").and_then(|field| field.dyn_into::<HtmlInputElement>().ok()) {
+                    search.set_value("");
+                }
+                cart::request_batch(product, None);
+                reload();
+                focus("catalog-search");
+                return;
+            }
             Err(error) => { failed(error); return; }
             _ => {}
         }
@@ -304,6 +288,9 @@ fn mutation(action: &str, id: &str) -> Option<(&'static str, String, &'static st
         "edit-store" => ("PUT", format!("/api/platform/stores/{}", query(id)), "Subscription updated."),
         "reset-owner" => ("POST", format!("/api/platform/stores/{}/reset", query(id)), "Owner password reset."),
         "payment" => ("PUT", "/api/platform/payment".into(), "Payment details saved."),
+        "upload-receipt" => ("POST", "/api/subscription/receipts".into(), "Payment receipt submitted."),
+        "review-receipt" => ("PUT", format!("/api/platform/payment-receipts/{}", query(id)), "Payment review saved."),
+        "delete-store" => ("DELETE", format!("/api/platform/stores/{}", query(id)), "Store deleted."),
         "new-account" => ("POST", "/api/accounts".into(), "Account added."),
         "ledger" => ("POST", "/api/ledger".into(), "Entry recorded."),
         "return" => ("POST", format!("/api/documents/{}/return", query(id)), "Return recorded."),
@@ -323,6 +310,7 @@ fn prepare(action: &str, body: &mut Value) -> Result<(), &'static str> {
         }
         "receipt-settings" => { body["auto_print"] = json!(s(body, "auto_print") == "1"); }
         "checkout" | "quote" => {
+            if state(|state| ui::cart_total(state).is_none()) { return Err("Review the quantities, batches and discounts."); }
             body["account_id"] = body["sale_account"].clone();
             body["contact"] = json!(state(|state| state.sale_contact.clone()));
             body["customer_id"] = state(|state| state.sale_customer["id"].clone());
@@ -331,7 +319,7 @@ fn prepare(action: &str, body: &mut Value) -> Result<(), &'static str> {
             body["notes"] = body["quote_note"].clone();
             body["discount"] = state(|state| state.bill_discount.payload());
             body["items"] = state(|state| Value::Array(state.cart.iter().map(|line| json!({
-                "product_id": s(&line.product, "id"), "quantity": line.quantity, "discount": line.discount.payload()
+                "product_id": s(&line.product, "id"), "batch_id": s(&line.batch, "id"), "quantity": line.quantity, "discount": line.discount.payload()
             })).collect()));
         }
         "purchase" => {
@@ -353,15 +341,16 @@ fn prepare(action: &str, body: &mut Value) -> Result<(), &'static str> {
     }
     Ok(())
 }
-async fn payment_image(form: &HtmlFormElement, body: &mut Value) -> Result<(), String> {
-    if let Some(field) = get_field(form, "qr") {
-        let value = JsFuture::from(read_image(&field)).await
-            .map_err(|error| js_sys::Reflect::get(&error, &JsValue::from_str("message"))
-                .ok().and_then(|value| value.as_string()).unwrap_or_else(|| "The QR image could not be read.".into()))?;
-        let data = value.as_string().unwrap_or_default();
-        if !data.is_empty() { body["qr"] = json!(data); }
-        else if s(body, "remove_qr") == "1" { body["qr"] = json!(""); }
-    }
+async fn read_upload(form: &HtmlFormElement, body: &mut Value, receipt: bool) -> Result<(), String> {
+    let key = if receipt { "receipt" } else { "qr" };
+    let field = get_field(form, key).ok_or("Choose a file to upload.")?;
+    let value = JsFuture::from(read_image(&field, receipt)).await
+        .map_err(|error| js_sys::Reflect::get(&error, &JsValue::from_str("message"))
+            .ok().and_then(|value| value.as_string()).unwrap_or_else(|| "The file could not be read.".into()))?;
+    let data = value.as_string().unwrap_or_default();
+    if !data.is_empty() { body[key] = json!(data); }
+    else if receipt { return Err("Choose a payment receipt to upload.".into()); }
+    else if s(body, "remove_qr") == "1" { body[key] = json!(""); }
     Ok(())
 }
 async fn apply(action: &str, data: Value) {
@@ -414,12 +403,12 @@ pub(super) fn submit(event: Event) {
     let mut body = extract(&form);
     if action == "search" {
         let value = s(&body, "q").to_owned();
+        change(|state| state.search_generation = state.search_generation.wrapping_add(1));
         let pos = state(|state| state.page_name() == "pos");
         spawn_local(search_products(value, pos));
         return;
     }
     if action == "purchase-item" { local_purchase_item(&form, &id, body); return; }
-    if action == "discount" { set_discount(&form, &id, &body); return; }
     if action == "customer-lookup" { lookup_customers(s(&body, "q").trim().into(), 1); return; }
     if action == "report-filter" {
         let from = s(&body, "from");
@@ -433,14 +422,23 @@ pub(super) fn submit(event: Event) {
         reload();
         return;
     }
+    if action == "payment-filter" {
+        change(|state| {
+            state.payment_month = s(&body, "month").into();
+            state.payment_status = s(&body, "status").into();
+            state.page = 1;
+        });
+        reload();
+        return;
+    }
     let Some((method, path, success)) = mutation(&action, &id) else { return; };
     if let Err(error) = prepare(&action, &mut body) { error_in_form(&form, error); return; }
     if action == "checkout" && state(|state| state.user["auto_print"] == true) { prepare_receipt_print(); }
     change(|state| state.busy = true);
     enable_submit(&form, false);
     spawn_local(async move {
-        if action == "payment" {
-            if let Err(error) = payment_image(&form, &mut body).await {
+        if ["payment", "upload-receipt"].contains(&action.as_str()) {
+            if let Err(error) = read_upload(&form, &mut body, action == "upload-receipt").await {
                 enable_submit(&form, true);
                 change(|state| state.busy = false);
                 error_in_form(&form, &error);
