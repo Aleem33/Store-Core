@@ -71,6 +71,11 @@ fn invoice_review(state: &State) -> String {
     }
     if detected.is_empty() { detected += "<p>Use Find products to add any items the scan missed.</p>"; }
     if state.scan_invoice["truncated"] == true { detected += "<p>Only the first 100 detected rows are shown. Check the receipt for additional items.</p>"; }
+    let unread_pages = items(&state.scan_invoice["unread_pages"]).iter().filter_map(Value::as_u64)
+        .map(|page| page.to_string()).collect::<Vec<_>>().join(", ");
+    if !unread_pages.is_empty() {
+        detected += &format!("<p>Check PDF pages {} for items the scan may have missed.</p>", unread_pages);
+    }
     let detected_total = s(&state.scan_invoice, "total");
     if let Some(total) = discounts::minor_units(detected_total).filter(|_| !detected_total.is_empty()) {
         let draft_total = state.purchase.iter().filter_map(|line| {

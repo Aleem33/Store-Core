@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseInvoice } from '../public/invoice-parser.js';
+import { parseInvoice, parseInvoicePages } from '../public/invoice-parser.js';
 
 function text(value, x, y) {
   return { text: value, score: 0.99, poly: [[x, y], [x + 38, y], [x + 38, y + 16], [x, y + 16]] };
@@ -36,4 +36,23 @@ test('unclear price columns require an explicit unit cost', () => {
   assert.equal(scan.items[0].quantity, '2');
   assert.equal(scan.items[1].unit_cost, '');
   assert.equal(scan.items[1].quantity, '3');
+});
+
+test('multi-page invoices retain page order and column layout', () => {
+  const scan = parseInvoicePages([
+    [
+      text('Supplier: City Wholesale', 10, 10), text('Invoice No: WH-154', 10, 40),
+      text('Item Rate Qty Amount', 10, 70), text('Basmati Rice 500.00 2 1,000.00', 10, 110)
+    ],
+    [
+      text('Fresh Milk 200.00 3 600.00', 10, 10), text('Grand total 1600.00', 10, 40)
+    ]
+  ]);
+  assert.equal(scan.supplier, 'City Wholesale');
+  assert.equal(scan.invoice_number, 'WH-154');
+  assert.equal(scan.total, '1600.00');
+  assert.deepEqual(scan.items.map(item => [item.name, item.quantity, item.unit_cost]), [
+    ['Basmati Rice', '2', '500.00'], ['Fresh Milk', '3', '200.00']
+  ]);
+  assert.match(scan.text, /Page 1[\s\S]*Page 2/);
 });

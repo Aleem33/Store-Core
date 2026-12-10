@@ -15,6 +15,7 @@ import { inventoryAndFinance } from './store.mjs';
 import { AppError, reject, todayAt } from './validation.mjs';
 
 const root = fileURLToPath(new URL('../public', import.meta.url));
+const pdfRuntime = fileURLToPath(new URL('../node_modules/pdfjs-dist/', import.meta.url));
 const ocrRuntime = fileURLToPath(new URL('../public/ocr-runtime/v2/', import.meta.url));
 const scanner = fileURLToPath(new URL('../node_modules/@zxing/browser/umd/zxing-browser.min.js', import.meta.url));
 export async function createApp(config = process.env) {
@@ -113,6 +114,15 @@ export async function createApp(config = process.env) {
     });
   }
   app.use(ocrPrefix, express.static(ocrRuntime, { index: false, maxAge: '1d' }));
+  const pdfPrefix = '/runtime/invoice-pdf/v1';
+  for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+    app.get(pdfPrefix + '/' + file, (_req, res) => {
+      res.type('text/javascript').sendFile(pdfRuntime + 'build/' + file, { maxAge: '1d' });
+    });
+  }
+  for (const folder of ['cmaps', 'iccs', 'standard_fonts', 'wasm']) {
+    app.use(pdfPrefix + '/' + folder, express.static(pdfRuntime + folder, { index: false, maxAge: '1d' }));
+  }
   app.get('/vendor/scanner.js', (_req, res) => res.sendFile(scanner, { maxAge: '1d' }));
   app.use(express.static(root, { index: false, maxAge: '5m' }));
   app.get('/demo', (_req, res) => res.redirect(302, '/'));

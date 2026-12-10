@@ -70,7 +70,12 @@ function rowItem(raw, rateFirst) {
 }
 
 export function parseInvoice(items) {
-  const lines = receiptRows(items);
+  return parseInvoicePages([items]);
+}
+
+export function parseInvoicePages(pages) {
+  const pageLines = pages.map(receiptRows);
+  const lines = pageLines.flat();
   let supplier = '';
   let invoiceNumber = '';
   let invoiceDate = '';
@@ -104,6 +109,7 @@ export function parseInvoice(items) {
   }
   return {
     supplier, invoice_number: invoiceNumber, invoice_date: invoiceDate, total: detectedTotal,
-    items: detected.slice(0, 100), truncated: detected.length > 100, text: lines.join('\n').slice(0, 20_000)
+    items: detected.slice(0, 100), truncated: detected.length > 100,
+    text: (pageLines.length === 1 ? lines.join('\n') : pageLines.map((page, i) => ['Page ' + (i + 1), ...page].join('\n')).join('\n\n')).slice(0, 20_000)
   };
 }

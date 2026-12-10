@@ -1,4 +1,4 @@
-import { parseInvoice } from './invoice-parser.js?v=1';
+import { parseInvoice } from './invoice-parser.js?v=2';
 
 const runtime = '/runtime/invoice-ocr/v2/';
 let scanner;
@@ -62,7 +62,6 @@ function recognize(image) {
 }
 
 async function prepareImage(file) {
-  if (file.size > 24 * 1024 * 1024) throw new Error('Choose a receipt photo under 24 MB.');
   let bitmap;
   try { bitmap = await createImageBitmap(file); }
   catch { throw new Error('This photo could not be opened. Try a JPG, PNG or WebP image.'); }
@@ -83,11 +82,20 @@ async function prepareImage(file) {
   }
 }
 
-export async function scanPurchaseInvoice(file) {
+export async function scanPurchaseInvoice(file, progress, shouldContinue) {
   if (active) return { error: 'An invoice is already scanning. Wait for it to finish.' };
-  if (!window.OffscreenCanvas) return { error: 'Invoice scanning needs a newer browser. You can still enter this purchase manually.' };
+  if (file.size > 24 * 1024 * 1024) return { error: 'Choose a receipt or PDF no larger than 24 MB.' };
   active = true;
   try {
+    if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+      const { readPdfInvoice } = await import('./purchase-pdf.js?v=1');
+      return await readPdfInvoice(file, image => {
+        if (!window.OffscreenCanvas) throw new Error('Scanned PDFs need a newer browser. You can still enter this purchase manually.');
+        preparePurchaseScanner();
+        return recognize(image);
+      }, progress, shouldContinue);
+    }
+    if (!window.OffscreenCanvas) return { error: 'Invoice scanning needs a newer browser. You can still enter this purchase manually.' };
     const image = await prepareImage(file);
     let result;
     try {
@@ -101,7 +109,9 @@ export async function scanPurchaseInvoice(file) {
     if (!result?.items?.length) return { error: 'No text detected. Retake the photo with the whole receipt flat and well lit.' };
     return parseInvoice(result.items);
   } catch (error) {
-    return { error: error.message || 'The photo could not be scanned.' };
+    return { error: error.message === 'Model load timed out'
+      ? 'The scanner took too long to load. Try again or enter the purchase manually.'
+      : error.message || 'The invoice could not be scanned.' };
   } finally {
     active = false;
   }

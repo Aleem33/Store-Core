@@ -235,6 +235,7 @@ pub(super) fn click(event: Event) {
             if let Ok(key) = value.parse() { cart::adjust(key, if action == "plus-sale" { 1 } else { -1 }); }
         }
         "scan-purchase" => purchase_scan::open(),
+        "prepare-purchase-ocr" => prepare_purchase_scanner(),
         "review-invoice-item" => { if let Ok(index) = value.parse() { purchase_scan::open_item(index); } }
         "choose-invoice-product" => purchase_scan::choose_product(&value),
         "skip-invoice-item" => { if let Ok(index) = value.parse() { purchase_scan::skip(index); } }

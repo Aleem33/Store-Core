@@ -19,6 +19,7 @@
     "express": "^5.1.0",
     "mysql2": "^3.14.1",
     "onnxruntime-web": "1.24.3",
+    "pdfjs-dist": "6.5.438",
     "pdfkit": "^0.21.0"
   }
 }

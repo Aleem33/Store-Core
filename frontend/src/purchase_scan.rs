@@ -8,12 +8,13 @@ pub(super) fn open() {
         return;
     }
     show_dialog("Scan Purchase Invoice", r#"<div class="stack invoice-source">
-      <p>Take a clear photo of the whole receipt or choose an image. The scan runs on this device.</p>
-      <label class="invoice-file">Take photo<input type="file" name="invoice_image" aria-label="Take photo" accept="image/*" capture="environment"></label>
-      <label class="invoice-file">Upload receipt<input type="file" name="invoice_image" aria-label="Upload receipt" accept="image/*"></label>
+      <p>Take a photo or upload a receipt image or PDF. The scan runs on this device.</p>
+      <label class="invoice-file">Take photo<input type="file" name="invoice_image" aria-label="Take photo" accept="image/*" capture="environment" data-act="prepare-purchase-ocr"></label>
+      <label class="invoice-file">Upload receipt<input type="file" name="invoice_image" aria-label="Upload receipt" accept="image/*" data-act="prepare-purchase-ocr"></label>
+      <label class="invoice-file">Upload PDF<input type="file" name="invoice_image" aria-label="Upload PDF" aria-describedby="invoice-pdf-limit" accept="application/pdf,.pdf">
+        <small id="invoice-pdf-limit">Up to 20 pages and 24 MB</small></label>
       <p id="invoice-scan-status" role="status" aria-live="polite"></p>
     </div>"#);
-    prepare_purchase_scanner();
 }
 
 pub(super) fn read(input: HtmlInputElement) {
@@ -24,7 +25,7 @@ pub(super) fn read(input: HtmlInputElement) {
         return;
     }
     let _ = status.set_attribute("data-scanning", "");
-    status.set_text_content(Some("Reading the receipt… The first scan may take longer while the model downloads."));
+    status.set_text_content(Some("Opening invoice…"));
     let session_id = state(|state| s(&state.user, "id").to_owned());
     spawn_local(async move {
         let result = JsFuture::from(read_invoice(&input)).await.ok().and_then(|value| value.as_string())
