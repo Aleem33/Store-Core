@@ -1,7 +1,7 @@
 mod modules;
 pub(crate) mod extras;
 pub(crate) mod payments;
-pub(crate) use modules::{cart_button_label, cart_line_amount, cart_summary, cart_total, dialog_content, form};
+pub(crate) use modules::{cart_button_label, cart_line_amount, cart_summary, cart_total, dialog_content, form, purchase_item_fields};
 
 use super::*;
 
@@ -141,9 +141,9 @@ fn page_title(state: &State) -> (&str, &str, String) {
         "batches" => ("Batches", "Check lot numbers, expiry dates and stock levels.", if state.selected().is_empty() { String::new() } else { route_button("All batches", "batches", "btn") }),
         "sales" => ("Sale history", "Find receipts and start a return from the original sale.", String::new()),
         "sale-returns" => ("Sale returns", "Review refunds linked to their original sales.", route_button("Find a sale", "sales", "btn")),
-        "purchases" => ("Purchases", "Review supplier bills and outstanding payments.", route_button("Record purchase", "receive", "btn primary")),
+        "purchases" => ("Purchases", "Review supplier bills and outstanding payments.", button("Scan Purchase Invoice", "scan-purchase", "", "btn") + &route_button("Record purchase", "receive", "btn primary")),
         "purchase-returns" => ("Purchase returns", "Review stock returned to suppliers.", route_button("Find a purchase", "purchases", "btn")),
-        "receive" => ("Record purchase", "Receive products and create their stock batches.", route_button("Purchase history", "purchases", "btn")),
+        "receive" => ("Record purchase", "Receive products and create their stock batches.", button("Scan Purchase Invoice", "scan-purchase", "", "btn") + &route_button("Purchase history", "purchases", "btn")),
         "document" => ("Document details", "Review line items and amounts.", String::new()),
         "customers" => ("Customers", "Manage customer records and balances.", button("Add customer", "new-customer", "", "btn primary")),
         "customer" => ("Customer details", "Review the account and collect outstanding balances.", route_button("All customers", "customers", "btn")),

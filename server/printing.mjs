@@ -22,7 +22,8 @@ function tradeModel(doc, zone) {
   model.caption = doc.reference;
   model.details = [['Date', printedDate(doc.created_at, zone)], [doc.kind.startsWith('purchase') ? 'Supplier' : 'Customer', doc.contact],
     ...columns('Phone', doc.customer_phone), ...columns('Address', doc.customer_address),
-    ...columns('Account', doc.account_name), ...columns('Valid until', doc.valid_until)];
+    ...columns('Account', doc.account_name), ...columns('Valid until', doc.valid_until),
+    ...columns('Supplier invoice', doc.invoice_number), ...columns('Supplier invoice date', doc.invoice_date)];
   model.headers = ['Item', 'Qty', 'Unit price', 'Discount', 'Amount'];
   model.rows = doc.items.map(item => [
     item.product_name + (item.lot ? ' / ' + item.lot : ''), String(item.quantity),

@@ -60,11 +60,15 @@ test('monthly payment proof, JPG aliases, selected batches, and confirmed store 
 
   const [cash] = await north('/api/accounts');
   const product = await north('/api/products', 'POST', { name: 'Tea', price: '100', barcode: '123456789', reorder_level: 0 }, 201);
-  const invoice = await north('/api/purchases', 'POST', { contact: 'Distributor', items: [
+  const invoice = await north('/api/purchases', 'POST', { contact: 'Distributor', invoice_number: 'TEST-SUP-306', invoice_date: '2026-12-01', items: [
     { product_id: product.id, quantity: 2, unit_cost: '50', lot: 'EARLY', expiry: '2090-01-01' },
     { product_id: product.id, quantity: 6, unit_cost: '65', sale_price: '120', lot: 'LATER', expiry: '2091-01-01' },
     { product_id: product.id, quantity: 50, unit_cost: '50', lot: 'EXPIRED', expiry: '2000-01-01' }
   ] }, 201);
+  const savedInvoice = await north('/api/documents/' + invoice.id);
+  assert.equal(savedInvoice.invoice_number, 'TEST-SUP-306');
+  assert.equal(savedInvoice.invoice_date, '2026-12-01');
+  assert.equal((await north('/api/documents?kind=purchase&q=TEST-SUP-306')).items[0].id, invoice.id);
   const batches = (await north('/api/products/' + product.id + '/sale-batches')).items;
   assert.deepEqual(batches.map(item => item.lot), ['EARLY', 'LATER']);
   await north('/api/sales', 'POST', { account_id: cash.id, items: [{ product_id: product.id, batch_id: batches[0].id, quantity: 3 }] }, 409);

@@ -15,6 +15,7 @@ import { inventoryAndFinance } from './store.mjs';
 import { AppError, reject, todayAt } from './validation.mjs';
 
 const root = fileURLToPath(new URL('../public', import.meta.url));
+const ocrRuntime = fileURLToPath(new URL('../public/ocr-runtime/v1', import.meta.url));
 const scanner = fileURLToPath(new URL('../node_modules/@zxing/browser/umd/zxing-browser.min.js', import.meta.url));
 export async function createApp(config = process.env) {
   const production = config.NODE_ENV === 'production';
@@ -93,6 +94,15 @@ export async function createApp(config = process.env) {
   inventoryAndFinance(api, db, timeZone);
   api.use((_req, _res) => reject(404, 'This endpoint does not exist.'));
   app.get('/runtime/store_core_bg.wasm', (_req, res) => res.type('application/wasm').sendFile(root + '/wasm/store_core_bg.wasm', { maxAge: '5m' }));
+  app.use('/runtime/invoice-ocr/v1', express.static(ocrRuntime, {
+    index: false, maxAge: '1d',
+    setHeaders(res, file) {
+      // OpenCV generates bindings in PaddleOCR's worker. The document keeps its own CSP.
+      if (/[/\\]worker-entry-[\w-]+\.js$/.test(file)) {
+        res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'self'");
+      }
+    }
+  }));
   app.get('/vendor/scanner.js', (_req, res) => res.sendFile(scanner, { maxAge: '1d' }));
   app.use(express.static(root, { index: false, maxAge: '5m' }));
   app.get('/demo', (_req, res) => res.redirect(302, '/'));

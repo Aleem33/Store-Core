@@ -16,6 +16,14 @@ pub(super) fn input(event: Event) {
         }
     }
     match name.as_str() {
+        "invoice_image" if event.type_() == "change" => {
+            if !value.is_empty() {
+                if let Ok(input) = field.dyn_into::<HtmlInputElement>() { purchase_scan::read(input); }
+            }
+        }
+        "invoice_product_query" if event.type_() == "input" => purchase_scan::lookup(value),
+        "invoice_number" => change(|state| state.invoice_number = value),
+        "invoice_date" => change(|state| state.invoice_date = value),
         "sale_contact" => change(|state| state.sale_contact = value),
         "sale_account" => change(|state| state.sale_account = value),
         "sale_paid" => { change(|state| state.sale_paid = value); cart::refresh_totals(); }
@@ -226,6 +234,11 @@ pub(super) fn click(event: Event) {
         "plus-sale" | "minus-sale" => {
             if let Ok(key) = value.parse() { cart::adjust(key, if action == "plus-sale" { 1 } else { -1 }); }
         }
+        "scan-purchase" => purchase_scan::open(),
+        "review-invoice-item" => { if let Ok(index) = value.parse() { purchase_scan::open_item(index); } }
+        "choose-invoice-product" => purchase_scan::choose_product(&value),
+        "skip-invoice-item" => { if let Ok(index) = value.parse() { purchase_scan::skip(index); } }
+        "clear-invoice-scan" => purchase_scan::clear(),
         "scan-pos" => scan(true, String::new()),
         "scan-field" => scan(false, value),
         "batch-events" => batch_events(&value),
@@ -409,7 +422,15 @@ async fn apply(action: &str, data: Value) {
             render();
         }
         "purchase" => {
-            change(|state| { state.purchase.clear(); state.supplier.clear(); state.purchase_account.clear(); });
+            change(|state| {
+                state.purchase.clear();
+                state.supplier.clear();
+                state.purchase_account.clear();
+                state.invoice_number.clear();
+                state.invoice_date.clear();
+                state.scan_invoice = Value::Null;
+                state.scan_products = Value::Null;
+            });
             go(&format!("document/{}", s(&data, "id")));
         }
         "return" => { close_dialog(); go(&format!("document/{}", s(&data, "id"))); }
@@ -431,6 +452,34 @@ pub(super) fn submit(event: Event) {
         return;
     }
     if action == "purchase-item" { local_purchase_item(&form, &id, body); return; }
+    if action == "confirm-invoice-item" {
+        let added = change(|state| {
+            if state.purchase.len() >= 100 { return false; }
+            let Some(item) = purchase_scan::take_item(state, &id, body) else { return false; };
+            state.purchase.push(item);
+            true
+        });
+        if added { close_dialog(); render(); }
+        else { error_in_form(&form, "This purchase cannot accept another item. Check the item and the 100-item limit."); }
+        return;
+    }
+    if action == "edit-receive-item" {
+        if let Ok(index) = id.parse::<usize>() {
+            change(|state| {
+                if let Some(item) = state.purchase.get_mut(index) {
+                    body["product_id"] = item.fields["product_id"].clone();
+                    item.fields = body;
+                }
+            });
+            close_dialog();
+            render();
+        }
+        return;
+    }
+    if action == "purchase" && state(|state| !rows(&state.scan_invoice).is_empty()) {
+        error_in_form(&form, "Review or skip the remaining scanned items before saving.");
+        return;
+    }
     if action == "customer-lookup" { lookup_customers(s(&body, "q").trim().into(), 1); return; }
     if action == "report-filter" {
         let from = s(&body, "from");

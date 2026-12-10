@@ -69,11 +69,11 @@ fn batch_fields(row: &Value) -> String {
         + &field("Stock adjustment (+ or − units)", "delta", "number", "0", r#"step="1" min="-1000000" max="1000000""#)
         + &field("Reason (required for adjustments)", "reason", "text", "", r#"maxlength="200""#)
 }
-fn purchase_item_fields(row: &Value) -> String {
+pub(crate) fn purchase_item_fields(row: &Value) -> String {
     format!(r#"<div class="form-grid">{}{}{}</div>{}{}"#,
-        field("Quantity", "quantity", "number", "1", r#"required min="1" max="1000000" step="1" inputmode="numeric""#),
-        currency("Unit cost (PKR)", "unit_cost", "", true), currency("Batch sale price (PKR)", "sale_price", &amount(n(row, "price_cents")), true), text("Batch or lot number", "lot", "", 100),
-        date_input("Expiry date (optional)", "expiry", "", false))
+        field("Quantity", "quantity", "number", s(row, "quantity"), r#"required min="1" max="1000000" step="1" inputmode="numeric""#),
+        currency("Unit cost (PKR)", "unit_cost", s(row, "unit_cost"), true), currency("Batch sale price (PKR)", "sale_price", s(row, "sale_price"), true), text("Batch or lot number", "lot", s(row, "lot"), 100),
+        date_input("Expiry date (optional)", "expiry", s(row, "expiry"), false))
 }
 fn ledger_fields(accounts: &Value) -> String {
     let choices = account_options(accounts, "", "Choose an account");
@@ -115,7 +115,11 @@ pub(crate) fn dialog_content(state: &State, action: &str, id: &str) -> Option<(S
         "edit-store" => ("Edit subscription", store_fields(item), "Save subscription"),
         "delete-store" if !item.is_null() => return Some(payments::delete_dialog(item)),
         "review-receipt" if !item.is_null() => return Some(payments::review_dialog(item)),
-        "purchase-item" => ("Add purchase item", purchase_item_fields(item), "Add item"),
+        "purchase-item" => ("Add purchase item", purchase_item_fields(&json!({"quantity": "1", "sale_price": amount(n(item, "price_cents"))})), "Add item"),
+        "edit-receive-item" => {
+            let line = state.purchase.get(id.parse::<usize>().ok()?)?;
+            ("Edit purchase item", purchase_item_fields(&line.fields), "Save item")
+        }
         "new-account" => ("Add account",
             text("Account name", "name", "", 150)
                 + &select("Account type", "kind", &(option("bank", "Bank account", "bank") + &option("cash", "Cash account", "bank")), true)

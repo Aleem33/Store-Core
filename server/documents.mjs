@@ -70,10 +70,10 @@ export function documents(api, db) {
     let filter = '';
     if (query) {
       const match = '%' + query.replace(/[!%_]/g, item => '!' + item) + '%';
-      filter = " AND (LOWER(d.reference) LIKE ? ESCAPE '!' OR LOWER(d.contact) LIKE ? ESCAPE '!')";
-      values.push(match, match);
+      filter = " AND (LOWER(d.reference) LIKE ? ESCAPE '!' OR LOWER(d.contact) LIKE ? ESCAPE '!' OR LOWER(i.invoice_number) LIKE ? ESCAPE '!')";
+      values.push(match, match, match);
     }
-    const records = await db.all('SELECT d.*, a.name AS account_name FROM documents d LEFT JOIN accounts a ON a.id = d.account_id WHERE d.store_id = ? AND d.kind = ?' + filter + ' ORDER BY d.created_at DESC, d.id LIMIT ? OFFSET ?', [...values, size + 1, (page - 1) * size]);
+    const records = await db.all('SELECT d.*, a.name AS account_name, i.invoice_number, i.invoice_date FROM documents d LEFT JOIN accounts a ON a.id = d.account_id LEFT JOIN supplier_invoices i ON i.document_id = d.id WHERE d.store_id = ? AND d.kind = ?' + filter + ' ORDER BY d.created_at DESC, d.id LIMIT ? OFFSET ?', [...values, size + 1, (page - 1) * size]);
     res.json(pageOf(records, page, size));
   });
   api.get('/documents/:id', async (req, res) => {
@@ -142,6 +142,8 @@ export function documents(api, db) {
     }));
     const amount = total(input);
     const contact = field(body.contact, 'Supplier');
+    const invoiceNumber = field(body.invoice_number, 'Supplier invoice number', 100, false);
+    const invoiceDate = date(body.invoice_date, 'Supplier invoice date', false);
     const account = body.account_id ? id(body.account_id, 'Payment account') : null;
     res.status(201).json(await mutateStore(db, req, async (tx, store) => {
       if (account) await balance(tx, store, account);
@@ -154,6 +156,9 @@ export function documents(api, db) {
         await saveBatchPrice(tx, item.batch, item.sale ?? Number(product.price_cents));
       }
       const document = await recordDoc(tx, { kind: 'purchase', store, contact, total: amount, outstanding: account ? 0 : amount, account, source: null, user: req.user.id, lines: input });
+      if (invoiceNumber || invoiceDate) {
+        await tx.run('INSERT INTO supplier_invoices (document_id, invoice_number, invoice_date) VALUES (?, ?, ?)', [document.id, invoiceNumber, invoiceDate]);
+      }
       if (account) await ledger(tx, store, account, -amount, 'purchase', document.reference, document.id, req.user.id);
       return document;
     }));

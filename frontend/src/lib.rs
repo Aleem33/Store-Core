@@ -2,6 +2,7 @@ mod actions;
 mod ui;
 mod discounts;
 mod cart;
+mod purchase_scan;
 
 use js_sys::{Array, Promise};
 use serde_json::{json, Value};
@@ -22,6 +23,8 @@ extern "C" {
     fn open_camera(callback: &js_sys::Function) -> Promise;
     #[wasm_bindgen(js_namespace = StoreCore, js_name = image)]
     fn read_image(input: &HtmlInputElement, receipt: bool) -> Promise;
+    #[wasm_bindgen(js_namespace = StoreCore, js_name = readInvoice)]
+    fn read_invoice(input: &HtmlInputElement) -> Promise;
     #[wasm_bindgen(js_namespace = StoreCore, js_name = prepareReceiptPrint)]
     fn prepare_receipt_print();
     #[wasm_bindgen(js_namespace = StoreCore, js_name = completeReceiptPrint)]
@@ -90,6 +93,11 @@ struct State {
     purchase: Vec<PurchaseItem>,
     supplier: String,
     purchase_account: String,
+    invoice_number: String,
+    invoice_date: String,
+    scan_invoice: Value,
+    scan_products: Value,
+    scan_item_index: usize,
 }
 impl State {
     fn role(&self) -> &str { s(&self.user, "role") }

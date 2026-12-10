@@ -42,7 +42,8 @@ pub(super) fn history(state: &State) -> String {
         if paid > 0 { end += &badge(&format!("{} due", money(paid)), "warn"); }
         end += &route_button("Open", &path, "btn small");
         end += &extras::print_menu("document", s(row, "id"), "", false);
-        let details = format!("{} · {}", val(row, "contact"), iso_date(s(row, "created_at")));
+        let mut details = format!("{} · {}", val(row, "contact"), iso_date(s(row, "created_at")));
+        if !s(row, "invoice_number").is_empty() { details += &format!(" · Supplier invoice {}", val(row, "invoice_number")); }
         lines += &headings(row, "reference", &details, &end);
     }
     if lines.is_empty() { lines = empty("No matching records", "Completed transactions appear here."); }
@@ -74,10 +75,12 @@ pub(super) fn document(state: &State) -> String {
     }
     let title = match kind { "sale" => "Sale receipt", "purchase" => "Purchase bill", "sale_return" => "Sale return", _ => "Purchase return" };
     let amounts = extras::totals(record);
+    let invoice = [("Supplier invoice", val(record, "invoice_number")), ("Invoice date", if s(record, "invoice_date").is_empty() { String::new() } else { iso_date(s(record, "invoice_date")) })]
+        .into_iter().filter(|(_, value)| !value.is_empty()).map(|(label, value)| format!("<small>{} {}</small>", label, value)).collect::<String>();
     let payments = items(&record["payments"]).iter().map(|item|
         headings(item, "account_name", &iso_date(s(item, "created_at")), &(badge(&money(-n(item, "amount_cents")), "neutral") + &extras::print_menu("ledger", s(item, "id"), "", false)))).collect::<String>();
-    block(title, "", &format!(r#"<div class="document-meta"><div><strong>{}</strong><small>{} · {}</small></div><div class="row-actions print-hide">{}</div></div>{}{}"#,
-        val(record, "reference"), val(record, "contact"), iso_date(s(record, "created_at")), actions, row_list(entries), amounts))
+    block(title, "", &format!(r#"<div class="document-meta"><div><strong>{}</strong><small>{} · {}</small>{}</div><div class="row-actions print-hide">{}</div></div>{}{}"#,
+        val(record, "reference"), val(record, "contact"), iso_date(s(record, "created_at")), invoice, actions, row_list(entries), amounts))
         + &if payments.is_empty() { String::new() } else { block("Supplier payments", "", &payments) }
 }
 fn entry_label(kind: &str) -> &str {

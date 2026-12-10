@@ -49,6 +49,12 @@ small { font-size: .82rem; }
 .auth-card > p { margin-bottom: 1.6rem; line-height: 1.55; }
 .auth-card .primary { width: 100%; margin-top: .3rem; }
 .auth-demo { width: 100%; margin-top: .75rem; }
+.invoice-file { display: grid; gap: .45rem; }
+.invoice-file input { width: 100%; }
+.invoice-picker #invoice-product-results { display: grid; gap: .5rem; }
+.invoice-picker #invoice-product-results .btn { justify-content: flex-start; text-align: left; white-space: normal; }
+.invoice-text { margin: .75rem 0; }
+.invoice-text pre { max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .auth-form-area footer { position: absolute; bottom: 1.5rem; color: var(--muted); font-size: .8rem; }
 .auth-mobile-brand { display: none; }
 .motif { pointer-events: none; position: absolute; inset: auto 0 0 auto; height: min(40%, 310px); width: 80%; opacity: .8; }

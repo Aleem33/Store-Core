@@ -139,6 +139,13 @@ CREATE TABLE IF NOT EXISTS batch_prices (
   FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS supplier_invoices (
+  document_id VARCHAR(36) PRIMARY KEY,
+  invoice_number VARCHAR(100) NOT NULL,
+  invoice_date VARCHAR(10),
+  FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS public_demo_stores (
   store_id VARCHAR(36) PRIMARY KEY,
   expires BIGINT NOT NULL,

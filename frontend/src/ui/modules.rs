@@ -2,7 +2,7 @@ mod forms;
 mod checkout;
 mod records;
 use super::*;
-pub(crate) use forms::{dialog_content, form};
+pub(crate) use forms::{dialog_content, form, purchase_item_fields};
 pub(crate) use checkout::{cart_button_label, cart_line_amount, cart_summary, cart_total};
 
 pub(crate) fn view(state: &State) -> String {
@@ -57,19 +57,52 @@ fn catalog(state: &State, is_pos: bool) -> String {
     block(if is_pos { "Product catalog" } else { "Find products" }, hint,
         &(search(state, "Name, SKU or barcode", is_pos) + &body + &pager(state)))
 }
+fn invoice_review(state: &State) -> String {
+    if state.scan_invoice.is_null() { return String::new(); }
+    let mut detected = String::new();
+    for (index, row) in rows(&state.scan_invoice).iter().enumerate() {
+        let key = index.to_string();
+        let details = [("Qty", s(row, "quantity")), ("Unit cost PKR", s(row, "unit_cost")), ("Detected amount PKR", s(row, "line_amount"))]
+            .into_iter().filter(|(_, value)| !value.is_empty())
+            .map(|(label, value)| format!("{} {}", label, esc(value))).collect::<Vec<_>>().join(" · ");
+        detected += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div><div class="row-actions">{}{}</div></div>"#,
+            val(row, "name"), details, button("Review item", "review-invoice-item", &key, "btn small primary"),
+            button("Skip item", "skip-invoice-item", &key, "btn small"));
+    }
+    if detected.is_empty() { detected += "<p>Use Find products to add any items the scan missed.</p>"; }
+    if state.scan_invoice["truncated"] == true { detected += "<p>Only the first 100 detected rows are shown. Check the receipt for additional items.</p>"; }
+    let detected_total = s(&state.scan_invoice, "total");
+    if let Some(total) = discounts::minor_units(detected_total).filter(|_| !detected_total.is_empty()) {
+        let draft_total = state.purchase.iter().filter_map(|line| {
+            let quantity = s(&line.fields, "quantity").parse::<i64>().ok()?;
+            let cost = discounts::minor_units(s(&line.fields, "unit_cost"))?;
+            quantity.checked_mul(cost)
+        }).fold(0i64, i64::saturating_add);
+        detected += &format!(r#"<p class="notice" role="status">Detected receipt total <strong>{}</strong> · Purchase items <strong>{}</strong>{}</p>"#,
+            money(total), money(draft_total), if draft_total != total { ". Check the difference before saving." } else { "." });
+    }
+    detected += &format!(r#"<details class="invoice-text"><summary>Show detected text</summary><pre>{}</pre></details>{}"#,
+        val(&state.scan_invoice, "text"), button("Clear scan", "clear-invoice-scan", "", "btn small"));
+    block("Review scanned invoice", "Match each detected item to your catalog, then check the quantity, cost and batch details.", &detected)
+}
+
 fn receiving(state: &State) -> String {
     let mut positions = String::new();
     for (index, line) in state.purchase.iter().enumerate() {
-        positions += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{} units · Batch {} · Cost PKR {} · Sale PKR {} each</small></div>{}</div>"#,
+        positions += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{} units · Batch {} · Cost PKR {} · Sale PKR {} each</small></div><div class="row-actions">{}{}</div></div>"#,
             val(&line.product, "name"), val(&line.fields, "quantity"), val(&line.fields, "lot"), val(&line.fields, "unit_cost"), val(&line.fields, "sale_price"),
-            button("Remove", "remove-receive", &index.to_string(), "btn small"));
+            button("Edit", "edit-receive-item", &index.to_string(), "btn small"), button("Remove", "remove-receive", &index.to_string(), "btn small"));
     }
     if positions.is_empty() { positions = empty("No items added", "Choose products and enter their batch details."); }
-    let form = format!(r#"<form class="stack checkout" data-form="purchase">{}{}<button type="submit" class="btn primary"{}>{}</button></form>"#,
+    let remaining = !rows(&state.scan_invoice).is_empty();
+    let form = format!(r#"<form class="stack checkout" data-form="purchase">{}<div class="form-grid">{}{}</div>{}{}<button type="submit" class="btn primary"{}>{}</button></form>"#,
         field("Supplier", "supplier", "text", &state.supplier, r#"required maxlength="150" placeholder="Supplier name""#),
+        field("Supplier invoice number", "invoice_number", "text", &state.invoice_number, r#"maxlength="100""#),
+        field("Supplier invoice date", "invoice_date", "date", &state.invoice_date, ""),
         select("Payment", "purchase_account", &account_options(&state.accounts, &state.purchase_account, "On credit"), false),
-        disabled(state.purchase.is_empty() || state.busy), if state.busy { "Recording…" } else { "Record purchase" });
-    format!(r#"<div class="split">{}<div>{}</div></div>"#, catalog(state, false), block("Purchase items", "", &(positions + &form)))
+        if remaining { "<small>Review or skip the remaining scanned items before saving.</small>" } else { "" },
+        disabled(state.purchase.is_empty() || state.busy || remaining), if state.busy { "Recording…" } else { "Save purchase" });
+    invoice_review(state) + &format!(r#"<div class="split">{}<div>{}</div></div>"#, catalog(state, false), block("Purchase items", "", &(positions + &form)))
 }
 fn account(state: &State) -> String {
     let signout = format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div>{}</div>"#,
