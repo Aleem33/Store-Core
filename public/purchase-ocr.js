@@ -35,7 +35,7 @@ export function preparePurchaseScanner() {
   if (!window.OffscreenCanvas) return;
   if (!preloading) {
     // Download model and WASM assets while the worker and image picker are starting.
-    preloading = Promise.allSettled([detectionModel, recognitionModel, runtime + 'ort-wasm-simd-threaded.wasm']
+    preloading = Promise.allSettled([detectionModel, recognitionModel, runtime + 'ort-wasm-simd-threaded.jsep.wasm']
       .map(async url => {
         const response = await fetch(url, { cache: 'force-cache' });
         if (!response.ok) throw new Error('OCR asset unavailable');
