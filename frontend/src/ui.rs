@@ -1,5 +1,6 @@
 mod modules;
-pub(crate) use modules::dialog_content;
+pub(crate) mod extras;
+pub(crate) use modules::{dialog_content, form};
 
 use super::*;
 
@@ -8,7 +9,9 @@ pub(crate) const NAV: &[(&str, &str, &str)] = &[
     ("sales", "Sale history", "↗"), ("sale-returns", "Sale returns", "↩"),
     ("purchases", "Purchases", "↓"), ("purchase-returns", "Purchase returns", "↪"),
     ("inventory", "Inventory", "▤"), ("batches", "Batches", "▧"),
-    ("finance", "Finance", "◈"), ("staff", "Staff", "◎"),
+    ("finance", "Finance", "◈"), ("cash-closings", "Cash closing", "◇"),
+    ("customers", "Customers", "◎"), ("quotations", "Quotations", "▤"),
+    ("reports", "Reports", "▥"), ("receipt-settings", "Receipt settings", "▧"), ("staff", "Staff", "◎"),
     ("subscription", "Subscription", "◇"), ("platform", "Stores", "▦"),
     ("payment", "Payment details", "◈"), ("account", "My account", "○")
 ];
@@ -42,7 +45,7 @@ pub(crate) fn field(label: &str, name: &str, kind: &str, value: &str, attributes
     format!(r#"<label class="field"><span>{}</span><input name="{}" type="{}" value="{}" {}></label>"#, esc(label), name, kind, esc(value), attributes)
 }
 pub(crate) fn select(label: &str, name: &str, options: &str, required: bool) -> String {
-    format!(r#"<label class="field"><span>{}</span><select name="{}" {}>{}</select></label>"#, esc(label), name, if required { "required" } else { "" }, options)
+    format!(r#"<label class="field"><span>{}</span><select name="{}" aria-label="{}" {}>{}</select></label>"#, esc(label), name, esc(label), if required { "required" } else { "" }, options)
 }
 pub(crate) fn option(value: &str, label: &str, current: &str) -> String {
     format!(r#"<option value="{}"{}>{}</option>"#, esc(value), if value == current { " selected" } else { "" }, esc(label))
@@ -60,11 +63,12 @@ pub(crate) fn search(state: &State, placeholder: &str, is_pos: bool) -> String {
         esc(placeholder), esc(&state.query), esc(placeholder),
         if is_pos { button("Scan barcode", "scan-pos", "", "btn scan-btn") } else { String::new() })
 }
-pub(crate) fn pager(state: &State) -> String {
-    let current = n(&state.data, "page");
-    if current <= 1 && state.data["more"] != true { return String::new(); }
+pub(crate) fn pager(state: &State) -> String { pager_data(&state.data) }
+pub(crate) fn pager_data(data: &Value) -> String {
+    let current = n(data, "page");
+    if current <= 1 && data["more"] != true { return String::new(); }
     format!(r#"<div class="pager"><button type="button" class="btn small" data-act="page" data-value="{}"{}>Previous</button><span>Page {}</span><button type="button" class="btn small" data-act="page" data-value="{}"{}>Next</button></div>"#,
-        current - 1, disabled(current <= 1), current, current + 1, disabled(state.data["more"] != true))
+        current - 1, disabled(current <= 1), current, current + 1, disabled(data["more"] != true))
 }
 fn login(state: &State) -> String {
     let error = if state.inline_error.is_empty() { String::new() } else { format!(r#"<p class="notice danger" role="alert">{}</p>"#, esc(&state.inline_error)) };
@@ -101,9 +105,9 @@ fn sidebar(state: &State) -> String {
     let who = if state.role() == "platform" { "Platform admin".into() } else { val(&state.user, "store_name") };
     let mut sections = String::new();
     for (label, routes) in [
-        ("WORKSPACE", &["overview", "pos", "sales", "sale-returns", "purchases", "purchase-returns"][..]),
-        ("MANAGEMENT", &["inventory", "batches", "finance", "staff", "subscription", "platform", "payment"][..]),
-        ("ACCOUNT", &["account"][..]),
+        ("WORKSPACE", &["overview", "pos", "sales", "sale-returns", "purchases", "purchase-returns", "quotations"][..]),
+        ("MANAGEMENT", &["inventory", "batches", "customers", "finance", "cash-closings", "reports", "staff", "subscription", "platform", "payment"][..]),
+        ("ACCOUNT", &["account", "receipt-settings"][..]),
     ] {
         let links = routes.iter().filter(|route| state.available(route)).map(|route| link(route, state.page_name())).collect::<String>();
         if !links.is_empty() { sections += &format!(r#"<div class="nav-group"><p>{}</p>{}</div>"#, label, links); }
@@ -129,7 +133,8 @@ pub(crate) fn menu(state: &State) -> String {
 fn page_title(state: &State) -> (&str, &str, String) {
     match state.page_name() {
         "overview" => ("Overview", "Keep track of sales, stock and balances.", if state.available("pos") { route_button("Open POS", "pos", "btn primary") } else { String::new() }),
-        "pos" => ("Point of sale", "Find products, scan barcodes and check out.", String::new()),
+        "pos" if state.selected() == "quote" => ("New quotation", "Add products and review the quoted prices.", route_button("Back to POS", "pos", "btn")),
+        "pos" => ("Point of sale", "Find products, scan barcodes and check out.", route_button("New quotation", "pos/quote", "btn")),
         "inventory" => ("Inventory", "Manage your product catalog and track sellable stock.", button("Add product", "new-product", "", "btn primary")),
         "batches" => ("Batches", "Check lot numbers, expiry dates and stock levels.", if state.selected().is_empty() { String::new() } else { route_button("All batches", "batches", "btn") }),
         "sales" => ("Sale history", "Find receipts and start a return from the original sale.", String::new()),
@@ -138,6 +143,13 @@ fn page_title(state: &State) -> (&str, &str, String) {
         "purchase-returns" => ("Purchase returns", "Review stock returned to suppliers.", route_button("Find a purchase", "purchases", "btn")),
         "receive" => ("Record purchase", "Receive products and create their stock batches.", route_button("Purchase history", "purchases", "btn")),
         "document" => ("Document details", "Review line items and amounts.", String::new()),
+        "customers" => ("Customers", "Manage customer records and balances.", button("Add customer", "new-customer", "", "btn primary")),
+        "customer" => ("Customer details", "Review the account and collect outstanding balances.", route_button("All customers", "customers", "btn")),
+        "cash-closings" => ("Cash closing", "Record counted cash by cash account and business date.", route_button("Finance", "finance", "btn")),
+        "quotations" => ("Quotations", "Create and print price quotations.", if state.allows("pos") { route_button("New quotation", "pos/quote", "btn primary") } else { String::new() }),
+        "quotation" => ("Quotation details", "Review and print the quoted prices.", route_button("Quotations", "quotations", "btn")),
+        "reports" => ("Reports", "Run a report, download a PDF, or print it.", String::new()),
+        "receipt-settings" => ("Receipt settings", "Set the header and footers for your store’s receipts.", String::new()),
         "finance" => ("Finance", "Manage cash, bank accounts, transfers and expenses.", button("Record entry", "ledger", "", "btn primary")),
         "staff" => ("Staff", "Set access for the people who work in your store.", button("Add staff", "new-staff", "", "btn primary")),
         "subscription" => ("Subscription", "View your renewal date and payment details.", String::new()),

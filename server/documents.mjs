@@ -1,50 +1,50 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { requireAccess } from './auth.mjs';
 import { balance, ledger, mutateStore, now } from './store.mjs';
+import { authorizeDocument, documentDetails, findCustomer, portion, priceCart, readCart, readDiscount } from './selling.mjs';
 import { choice, date, field, id, integer, money, pageOf, reject, selectRow } from './validation.mjs';
 
 const kinds = ['sale', 'sale_return', 'purchase', 'purchase_return'];
 const labels = { sale: 'SALE', sale_return: 'SR', purchase: 'PUR', purchase_return: 'PR' };
 const permission = kind => kind.startsWith('sale') ? 'sales' : 'purchases';
 const size = 40;
-function makeReference(kind) {
-  return labels[kind] + '-' + randomBytes(6).toString('hex').toUpperCase();
-}
 function lines(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 100) reject(400, 'Add between 1 and 100 items.');
   if (value.some(item => !item || typeof item !== 'object')) reject(400, 'An item is invalid.');
   return value;
 }
-function unique(items, key) {
-  if (new Set(items.map(item => item[key])).size !== items.length) reject(400, 'Add each line once.');
-  return items;
-}
 function total(lines) {
   const value = lines.reduce((sum, line) => sum + line.quantity * line.unit, 0);
-  if (!Number.isSafeInteger(value) || value > 999_999_999_99) reject(400, 'Document total exceeds supported limits.');
+  if (!Number.isSafeInteger(value) || value > 99_999_999_999) reject(400, 'Document total exceeds supported limits.');
   return value;
 }
 async function fetchDoc(tx, store, documentId) {
-  return selectRow(await tx.one('SELECT * FROM documents WHERE id = ? AND store_id = ?', [documentId, store]), 'Document');
+  return selectRow(await tx.one('SELECT d.*, m.customer_id FROM documents d LEFT JOIN document_totals m ON m.document_id = d.id WHERE d.id = ? AND d.store_id = ?', [documentId, store]), 'Document');
 }
 async function recordDoc(tx, data) {
   const document = randomUUID();
-  const reference = makeReference(data.kind);
+  const reference = labels[data.kind] + '-' + randomBytes(6).toString('hex').toUpperCase();
   await tx.run('INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
-    document, data.store, reference, data.kind, data.contact, data.total, data.outstanding,
-    data.account, data.source, now(), data.user
+    document, data.store, reference, data.kind, data.contact, data.total, data.outstanding, data.account, data.source, now(), data.user
   ]);
-  for (const line of data.lines) {
-    await tx.run('INSERT INTO document_lines VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)', [
-      randomUUID(), document, line.batch, line.product, line.name, line.quantity, line.unit, line.source || null
+  if (data.totals) {
+    const sums = data.totals;
+    await tx.run('INSERT INTO document_totals VALUES (?, ?, ?, ?, ?, ?, ?)', [
+      document, sums.customer, sums.subtotal, sums.lineDiscount, sums.bill, sums.paid, sums.credit
     ]);
   }
-  return { id: document, reference, total_cents: data.total };
+  for (const line of data.lines) {
+    const lineId = randomUUID();
+    await tx.run('INSERT INTO document_lines VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)', [
+      lineId, document, line.batch, line.product, line.name, line.quantity, line.unit, line.source || null
+    ]);
+    if (line.discount) await tx.run('INSERT INTO document_line_totals VALUES (?, ?)', [lineId, line.discount]);
+  }
+  return { id: document, reference, total_cents: data.total, outstanding_cents: data.outstanding };
 }
 async function availableProduct(tx, store, product) {
   return selectRow(await tx.one('SELECT * FROM products WHERE id = ? AND store_id = ? AND enabled = 1', [product, store]), 'Active product');
 }
-function changed(data) { return { ...data, remaining: data.quantity - data.returned }; }
 export function documents(api, db) {
   api.get('/documents', async (req, res) => {
     const kind = choice(req.query.kind, kinds, 'Document type');
@@ -58,45 +58,51 @@ export function documents(api, db) {
       filter = " AND (LOWER(d.reference) LIKE ? ESCAPE '!' OR LOWER(d.contact) LIKE ? ESCAPE '!')";
       values.push(match, match);
     }
-    const rows = await db.all('SELECT d.*, a.name AS account_name FROM documents d LEFT JOIN accounts a ON a.id = d.account_id WHERE d.store_id = ? AND d.kind = ?' + filter + ' ORDER BY d.created_at DESC, d.id LIMIT ? OFFSET ?', [...values, size + 1, (page - 1) * size]);
-    res.json(pageOf(rows, page, size));
+    const records = await db.all('SELECT d.*, a.name AS account_name FROM documents d LEFT JOIN accounts a ON a.id = d.account_id WHERE d.store_id = ? AND d.kind = ?' + filter + ' ORDER BY d.created_at DESC, d.id LIMIT ? OFFSET ?', [...values, size + 1, (page - 1) * size]);
+    res.json(pageOf(records, page, size));
   });
   api.get('/documents/:id', async (req, res) => {
-    const documentId = id(req.params.id);
-    const document = await fetchDoc(db, req.user.store_id, documentId);
-    if (document.kind === 'sale' && document.user_id === req.user.id) requireAccess(req, 'pos', 'sales');
-    else requireAccess(req, permission(document.kind));
-    const items = await db.all('SELECT l.*, b.lot, b.available AS batch_available FROM document_lines l JOIN batches b ON l.batch_id = b.id WHERE l.document_id = ? ORDER BY l.product_name, b.received, l.id', [documentId]);
-    res.json({ ...document, items: items.map(changed) });
+    const document = await documentDetails(db, req.user.store_id, id(req.params.id));
+    authorizeDocument(req, document);
+    res.json(document);
   });
   api.post('/sales', async (req, res) => {
     requireAccess(req, 'pos');
     const body = req.body;
-    const input = unique(lines(body.items).map(item => ({
-      product: id(item.product_id, 'Product'), quantity: integer(item.quantity, 'Quantity', 1)
-    })), 'product');
-    const account = id(body.account_id, 'Payment account');
+    const input = readCart(body.items);
+    const discount = readDiscount(body.discount);
+    const customerId = body.customer_id ? id(body.customer_id, 'Customer') : null;
     const contact = field(body.contact, 'Customer', 150, false) || 'Walk-in customer';
+    const tendered = body.paid === '' || body.paid == null ? null : money(body.paid, 'Amount paid');
     res.status(201).json(await mutateStore(db, req, async (tx, store) => {
-      await balance(tx, store, account);
+      const customer = customerId ? await findCustomer(tx, store, customerId) : null;
+      const priced = await priceCart(tx, store, input, discount);
+      const paid = tendered ?? priced.total;
+      if (paid > priced.total) reject(400, 'The amount paid cannot exceed the bill total.');
+      const outstanding = priced.total - paid;
+      if (outstanding && !customer) reject(400, 'Select a registered customer to record a credit sale.');
+      const account = paid ? id(body.account_id, 'Payment account') : null;
+      if (account) await balance(tx, store, account);
       const allocated = [];
-      for (const item of input) {
-        const product = await availableProduct(tx, store, item.product);
+      for (const item of priced.products) {
         const batches = await tx.all('SELECT id, available FROM batches WHERE store_id = ? AND product_id = ? AND available > 0 AND (expiry IS NULL OR expiry >= ?) ORDER BY CASE WHEN expiry IS NULL THEN 1 ELSE 0 END, expiry, received, id',
           [store, item.product, req.user.today]);
-        let remaining = item.quantity;
+        let filled = 0;
         for (const batch of batches) {
-          const filled = Math.min(remaining, batch.available);
-          await tx.run('UPDATE batches SET available = available - ? WHERE id = ?', [filled, batch.id]);
-          allocated.push({ batch: batch.id, product: item.product, name: product.name, unit: Number(product.price_cents), quantity: filled });
-          remaining -= filled;
-          if (!remaining) break;
+          const quantity = Math.min(item.quantity - filled, batch.available);
+          const after = filled + quantity;
+          const discount = portion(item.discount, after, item.quantity) - portion(item.discount, filled, item.quantity);
+          await tx.run('UPDATE batches SET available = available - ? WHERE id = ?', [quantity, batch.id]);
+          allocated.push({ batch: batch.id, product: item.product, name: item.name, unit: item.unit, quantity, discount });
+          filled = after;
+          if (filled === item.quantity) break;
         }
-        if (remaining) reject(409, 'There is not enough sellable stock for ' + product.name + '.');
+        if (filled < item.quantity) reject(409, 'There is not enough sellable stock for ' + item.name + '.');
       }
-      const amount = total(allocated);
-      const document = await recordDoc(tx, { kind: 'sale', store, contact, total: amount, outstanding: 0, account, source: null, user: req.user.id, lines: allocated });
-      await ledger(tx, store, account, amount, 'sale', document.reference, document.id, req.user.id);
+      const document = await recordDoc(tx, { kind: 'sale', store, contact: customer?.name || contact,
+        total: priced.total, outstanding, account, source: null, user: req.user.id, lines: allocated,
+        totals: { ...priced, customer: customerId, paid, credit: 0 } });
+      if (account) await ledger(tx, store, account, paid, 'sale', document.reference, document.id, req.user.id);
       return document;
     }));
   });
@@ -127,32 +133,34 @@ export function documents(api, db) {
   });
   api.post('/documents/:id/return', async (req, res) => {
     const source = id(req.params.id);
-    const request = unique(lines(req.body.items).map(item => ({
+    const request = lines(req.body.items).map(item => ({
       line: id(item.line_id, 'Original document line'), quantity: integer(item.quantity, 'Return quantity', 1)
-    })), 'line');
+    }));
+    if (new Set(request.map(item => item.line)).size !== request.length) reject(400, 'Return each line once.');
     res.status(201).json(await mutateStore(db, req, async (tx, store) => {
       const original = await fetchDoc(tx, store, source);
       const kind = choice(original.kind, ['sale', 'purchase'], 'Original document type');
       requireAccess(req, permission(kind));
       const allocations = [];
       for (const item of request) {
-        const row = selectRow(await tx.one('SELECT l.*, b.available FROM document_lines l JOIN batches b ON b.id = l.batch_id AND b.store_id = ? WHERE l.id = ? AND l.document_id = ?', [store, item.line, source]), 'Original line');
+        const row = selectRow(await tx.one('SELECT l.*, b.available, COALESCE(e.discount_cents, 0) AS discount_cents FROM document_lines l JOIN batches b ON b.id = l.batch_id AND b.store_id = ? LEFT JOIN document_line_totals e ON e.line_id = l.id WHERE l.id = ? AND l.document_id = ?', [store, item.line, source]), 'Original line');
         if (item.quantity > row.quantity - row.returned) reject(409, 'Return quantity exceeds the remaining quantity on the original document.');
         if (kind === 'purchase' && item.quantity > row.available) reject(409, 'This batch no longer has enough stock to return.');
-        if (kind === 'sale') {
-          await tx.run('UPDATE batches SET available = available + ? WHERE id = ?', [item.quantity, row.batch_id]);
-        } else {
-          await tx.run('UPDATE batches SET available = available - ? WHERE id = ?', [item.quantity, row.batch_id]);
-        }
+        await tx.run('UPDATE batches SET available = available + ? WHERE id = ?', [kind === 'sale' ? item.quantity : -item.quantity, row.batch_id]);
         await tx.run('UPDATE document_lines SET returned = returned + ? WHERE id = ?', [item.quantity, item.line]);
-        allocations.push({ batch: row.batch_id, product: row.product_id, name: row.product_name, unit: Number(row.unit_cents), quantity: item.quantity, source: item.line });
+        const discount = portion(row.discount_cents, row.returned + item.quantity, row.quantity) - portion(row.discount_cents, row.returned, row.quantity);
+        allocations.push({ batch: row.batch_id, product: row.product_id, name: row.product_name, unit: Number(row.unit_cents), quantity: item.quantity, source: item.line, discount });
       }
-      const amount = total(allocations);
-      const credit = kind === 'purchase' ? Math.min(amount, Number(original.outstanding_cents)) : 0;
+      const subtotal = total(allocations);
+      const lineDiscount = allocations.reduce((sum, item) => sum + item.discount, 0);
+      const amount = subtotal - lineDiscount;
+      const credit = Math.min(amount, Number(original.outstanding_cents));
       const cash = amount - credit;
-      const account = cash ? (original.account_id || id(req.body.account_id, 'Refund account')) : null;
+      const account = cash ? id(req.body.account_id || original.account_id, 'Refund account') : null;
+      if (account) await balance(tx, store, account);
       const document = await recordDoc(tx, { kind: kind + '_return', store, contact: original.contact, total: amount, outstanding: 0,
-        account, source, user: req.user.id, lines: allocations });
+        account, source, user: req.user.id, lines: allocations,
+        totals: { customer: original.customer_id, subtotal, lineDiscount, bill: 0, paid: cash, credit } });
       if (credit) await tx.run('UPDATE documents SET outstanding_cents = outstanding_cents - ? WHERE id = ?', [credit, source]);
       if (account) await ledger(tx, store, account, kind === 'sale' ? -cash : cash, kind + '_return', document.reference, document.id, req.user.id);
       return document;
@@ -167,9 +175,9 @@ export function documents(api, db) {
     res.json(await mutateStore(db, req, async (tx, store) => {
       const purchase = await fetchDoc(tx, store, documentId);
       if (purchase.kind !== 'purchase' || amount > Number(purchase.outstanding_cents)) reject(409, 'Payment exceeds the outstanding amount.');
-      await ledger(tx, store, account, -amount, 'supplier_payment', purchase.reference, documentId, req.user.id);
+      const ledgerId = await ledger(tx, store, account, -amount, 'supplier_payment', purchase.reference, documentId, req.user.id);
       await tx.run('UPDATE documents SET outstanding_cents = outstanding_cents - ? WHERE id = ?', [amount, documentId]);
-      return { ok: true };
+      return { ok: true, ledger_id: ledgerId };
     }));
   });
 }

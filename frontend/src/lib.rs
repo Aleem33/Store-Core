@@ -1,5 +1,6 @@
 mod actions;
 mod ui;
+mod discounts;
 
 use js_sys::{Array, Promise};
 use serde_json::{json, Value};
@@ -26,6 +27,7 @@ extern "C" {
 struct SaleItem {
     product: Value,
     quantity: i64,
+    discount: discounts::Draft,
 }
 #[derive(Clone)]
 struct PurchaseItem {
@@ -49,6 +51,15 @@ struct State {
     cart: Vec<SaleItem>,
     sale_contact: String,
     sale_account: String,
+    sale_customer: Value,
+    sale_paid: String,
+    quote_valid: String,
+    quote_note: String,
+    bill_discount: discounts::Draft,
+    lookup: Value,
+    lookup_q: String,
+    report_from: String,
+    report_to: String,
     purchase: Vec<PurchaseItem>,
     supplier: String,
     purchase_account: String,
@@ -75,8 +86,11 @@ impl State {
             "sales" | "sale-returns" => self.allows("sales"),
             "purchases" | "purchase-returns" | "receive" => self.allows("purchases"),
             "inventory" | "batches" => self.allows("inventory"),
-            "finance" => self.allows("finance"),
-            "staff" | "subscription" => self.role() == "owner",
+            "finance" | "cash-closings" => self.allows("finance"),
+            "customers" | "customer" => self.allows("sales") || self.allows("finance"),
+            "quotations" | "quotation" => self.allows("pos") || self.allows("sales"),
+            "reports" => ui::extras::report_types(self).next().is_some(),
+            "staff" | "subscription" | "receipt-settings" => self.role() == "owner",
             _ => false,
         }
     }
@@ -174,6 +188,11 @@ fn navigate() {
     if state(|state| state.user.is_null() || state.required_password()) { render(); return; }
     let asked = get_route();
     let route = state(|state| {
+        if asked == "reports" {
+            if let Some((key, _, _, _)) = ui::extras::report_types(state).next() {
+                if state.available("reports") { return format!("reports/{}", key); }
+            }
+        }
         if state.available(asked.split('/').next().unwrap_or("")) { asked.clone() }
         else { state.first_route().to_owned() }
     });
@@ -185,6 +204,8 @@ fn navigate() {
         if state.route != route {
             state.route = route;
             state.query.clear();
+            state.report_from.clear();
+            state.report_to.clear();
             state.page = 1;
             state.data = Value::Null;
             state.accounts = Value::Null;
@@ -194,7 +215,7 @@ fn navigate() {
     reload();
 }
 
-async fn load_route(route: &str, selected: &str, q: &str, page: i64) -> Result<(Value, Option<Value>), ApiError> {
+async fn load_route(route: &str, selected: &str, q: &str, page: i64, dates: (&str, &str)) -> Result<(Value, Option<Value>), ApiError> {
     let search = format!("page={}&q={}", page, query(q));
     let (path, accounts) = match route {
         "overview" => ("/api/overview".into(), false),
@@ -207,6 +228,13 @@ async fn load_route(route: &str, selected: &str, q: &str, page: i64) -> Result<(
         "purchase-returns" => (format!("/api/documents?kind=purchase_return&{}", search), false),
         "document" => (format!("/api/documents/{}", query(selected)), false),
         "finance" => (format!("/api/ledger?page={}", page), true),
+        "cash-closings" => (format!("/api/cash-closings?page={}", page), true),
+        "customers" => (format!("/api/customers?{}&debt={}", search, i64::from(selected == "debt")), false),
+        "customer" => (format!("/api/customers/{}?page={}", query(selected), page), true),
+        "quotations" => (format!("/api/quotations?{}", search), false),
+        "quotation" => (format!("/api/quotations/{}", query(selected)), false),
+        "reports" => (format!("/api/reports/{}?{}&from={}&to={}", query(selected), search, query(dates.0), query(dates.1)), false),
+        "receipt-settings" => ("/api/receipt-settings".into(), false),
         "platform" => (format!("/api/platform/stores?page={}", page), false),
         "payment" => ("/api/platform/payment".into(), false),
         "staff" => (format!("/api/staff?page={}", page), false),
@@ -214,20 +242,20 @@ async fn load_route(route: &str, selected: &str, q: &str, page: i64) -> Result<(
         _ => return Ok((Value::Null, None)),
     };
     let data = api("GET", &path, Value::Null).await?;
-    let accounts = if accounts { Some(api("GET", "/api/accounts", Value::Null).await?) } else { None };
+    let accounts = if accounts && (route != "customer" || state(|state| state.allows("finance"))) { Some(api("GET", "/api/accounts", Value::Null).await?) } else { None };
     Ok((data, accounts))
 }
 
 fn reload() {
-    let (generation, route, selected, search, page) = change(|state| {
+    let (generation, route, selected, search, page, from, to) = change(|state| {
         state.loading = true;
         state.problem.clear();
         state.generation = state.generation.wrapping_add(1);
-        (state.generation, state.page_name().to_owned(), state.selected().to_owned(), state.query.clone(), state.page)
+        (state.generation, state.page_name().to_owned(), state.selected().to_owned(), state.query.clone(), state.page, state.report_from.clone(), state.report_to.clone())
     });
     render();
     spawn_local(async move {
-        let result = load_route(&route, &selected, &search, page).await;
+        let result = load_route(&route, &selected, &search, page, (&from, &to)).await;
         if !state(|state| state.generation == generation) { return; }
         match result {
             Ok((data, accounts)) => change(|state| {

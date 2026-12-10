@@ -42,8 +42,10 @@ export async function ledger(tx, storeId, accountId, amount, kind, note, documen
   if (next < 0) reject(409, 'Insufficient funds in ' + account.name + '.');
   if (!Number.isSafeInteger(next) || next > maxBalance) reject(400, 'The account balance exceeds supported limits.');
   await tx.run('UPDATE accounts SET balance_cents = ? WHERE id = ?', [next, accountId]);
+  const entry = randomUUID();
   await tx.run('INSERT INTO ledger VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [randomUUID(), storeId, accountId, amount, kind, note, documentId, now(), userId]);
+    [entry, storeId, accountId, amount, kind, note, documentId, now(), userId]);
+  return entry;
 }
 function productFields(body) {
   return [
@@ -199,9 +201,9 @@ export function inventoryAndFinance(api, db, timeZone) {
     if (account === destination) reject(400, 'Select two different accounts for a transfer.');
     const note = field(req.body.note, 'Description', 200);
     res.status(201).json(await mutateStore(db, req, async (tx, store) => {
-      await ledger(tx, store, account, kind === 'income' ? amount : -amount, kind, note, null, req.user.id);
+      const entry = await ledger(tx, store, account, kind === 'income' ? amount : -amount, kind, note, null, req.user.id);
       if (destination) await ledger(tx, store, destination, amount, kind, note, null, req.user.id);
-      return { ok: true };
+      return { ok: true, id: entry };
     }));
   });
 }

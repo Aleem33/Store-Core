@@ -41,6 +41,7 @@ pub(super) fn history(state: &State) -> String {
         let mut end = format!(r#"<strong class="money">{}</strong>"#, money(n(row, "total_cents")));
         if paid > 0 { end += &badge(&format!("{} due", money(paid)), "warn"); }
         end += &route_button("Open", &path, "btn small");
+        end += &extras::print_menu("document", s(row, "id"), "", false);
         let details = format!("{} · {}", val(row, "contact"), iso_date(s(row, "created_at")));
         lines += &headings(row, "reference", &details, &end);
     }
@@ -52,7 +53,7 @@ pub(super) fn document(state: &State) -> String {
     let kind = s(record, "kind");
     let allowed_return = match kind { "sale" => state.allows("sales"), "purchase" => state.allows("purchases"), _ => false };
     let outstanding = n(record, "outstanding_cents");
-    let mut actions = button("Print", "print", "", "btn");
+    let mut actions = extras::print_menu("document", s(record, "id"), "", true);
     if allowed_return && rows(record).iter().any(|item| n(item, "remaining") > 0) {
         actions += &button("Start return", "return", "", "btn");
     }
@@ -64,21 +65,25 @@ pub(super) fn document(state: &State) -> String {
     }
     let mut entries = String::new();
     for item in rows(record) {
-        let description = format!("{} × {} · Batch {}", n(item, "quantity"), money(n(item, "unit_cents")), val(item, "lot"));
+        let mut description = format!("{} × {} · Batch {}", n(item, "quantity"), money(n(item, "unit_cents")), val(item, "lot"));
+        let discount = n(item, "discount_cents");
+        if discount > 0 { description += &format!(" · {} off", money(discount)); }
         let count = n(item, "returned");
         let end = if count > 0 { badge(&format!("{} returned", count), "warn") } else { String::new() };
         entries += &headings(item, "product_name", &description, &end);
     }
     let title = match kind { "sale" => "Sale receipt", "purchase" => "Purchase bill", "sale_return" => "Sale return", _ => "Purchase return" };
-    let amounts = format!(r#"<div class="total"><span>Total</span><strong>{}</strong></div>{}"#, money(n(record, "total_cents")),
-        if outstanding > 0 { format!(r#"<div class="total due"><span>Outstanding</span><strong>{}</strong></div>"#, money(outstanding)) } else { String::new() });
+    let amounts = extras::totals(record);
+    let payments = items(&record["payments"]).iter().map(|item|
+        headings(item, "account_name", &iso_date(s(item, "created_at")), &(badge(&money(-n(item, "amount_cents")), "neutral") + &extras::print_menu("ledger", s(item, "id"), "", false)))).collect::<String>();
     block(title, "", &format!(r#"<div class="document-meta"><div><strong>{}</strong><small>{} · {}</small></div><div class="row-actions print-hide">{}</div></div>{}{}"#,
         val(record, "reference"), val(record, "contact"), iso_date(s(record, "created_at")), actions, row_list(entries), amounts))
+        + &if payments.is_empty() { String::new() } else { block("Supplier payments", "", &payments) }
 }
 fn entry_label(kind: &str) -> &str {
     match kind {
         "sale" => "Sale", "sale_return" => "Sale refund", "purchase" => "Purchase", "purchase_return" => "Purchase refund",
-        "supplier_payment" => "Supplier payment", "opening" => "Opening balance", "income" => "Income", "expense" => "Expense", _ => "Transfer",
+        "supplier_payment" => "Supplier payment", "customer_payment" => "Customer debt payment", "opening" => "Opening balance", "income" => "Income", "expense" => "Expense", _ => "Transfer",
     }
 }
 pub(super) fn finance(state: &State) -> String {
@@ -93,11 +98,11 @@ pub(super) fn finance(state: &State) -> String {
         let amount = n(entry, "amount_cents");
         let details = format!("{} · {} · {}", val(entry, "account_name"), entry_label(s(entry, "kind")), iso_date(s(entry, "created_at")));
         let end = format!(r#"<strong class="{} money">{}</strong>"#, if amount < 0 { "negative-text" } else { "positive-text" }, money(amount));
-        ledger += &headings(entry, "note", &details, &end);
+        ledger += &headings(entry, "note", &details, &(end + &extras::print_menu("ledger", s(entry, "id"), "", false)));
     }
     if ledger.is_empty() { ledger = empty("No finance entries yet", "Sales, purchases, transfers and manual entries appear here."); }
     format!(r#"{}{}"#,
-        block("Accounts", "", &(format!(r#"<div class="small-actions">{}</div><div class="stat-grid">{}</div>"#, button("Add account", "new-account", "", "btn"), list))),
+        block("Accounts", "", &(format!(r#"<div class="small-actions">{}{}</div><div class="stat-grid">{}</div>"#, button("Add account", "new-account", "", "btn"), route_button("Cash closing", "cash-closings", "btn"), list))),
         block("Account activity", "", &(row_list(ledger) + &pager(state))))
 }
 pub(super) fn staff(state: &State) -> String {

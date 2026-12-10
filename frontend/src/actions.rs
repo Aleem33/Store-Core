@@ -1,15 +1,32 @@
 use super::*;
-use web_sys::HtmlSelectElement;
+use web_sys::{HtmlSelectElement, HtmlTextAreaElement};
 
 pub(super) fn input(event: Event) {
     let Some(field) = event_target(&event) else { return; };
     let name = field.get_attribute("name").unwrap_or_default();
     let value = if let Some(input) = field.dyn_ref::<HtmlInputElement>() { input.value() }
         else if let Some(select) = field.dyn_ref::<HtmlSelectElement>() { select.value() }
+        else if let Some(textarea) = field.dyn_ref::<HtmlTextAreaElement>() { textarea.value() }
         else { return; };
     match name.as_str() {
         "sale_contact" => change(|state| state.sale_contact = value),
         "sale_account" => change(|state| state.sale_account = value),
+        "sale_paid" => {
+            change(|state| state.sale_paid = value);
+            if let Some(summary) = element("credit-balance") {
+                let due = state(|state| {
+                    let paid = discounts::minor_units(&state.sale_paid)?;
+                    let total = discounts::totals(&state.cart, &state.bill_discount)?.due;
+                    (!state.sale_paid.is_empty() && paid < total).then_some(total - paid)
+                });
+                if let Some(due) = due {
+                    let _ = summary.remove_attribute("hidden");
+                    if let Some(amount) = element("credit-amount") { amount.set_text_content(Some(&money(due))); }
+                } else { let _ = summary.set_attribute("hidden", ""); }
+            }
+        }
+        "quote_valid" => change(|state| state.quote_valid = value),
+        "quote_note" => change(|state| state.quote_note = value),
         "supplier" => change(|state| state.supplier = value),
         "purchase_account" => change(|state| state.purchase_account = value),
         "kind" if element("transfer-to").is_some() => {
@@ -23,7 +40,7 @@ pub(super) fn input(event: Event) {
 }
 
 fn add_sale(product: Value) {
-    let stock = n(&product, "stock");
+    let stock = if state(|state| state.selected() == "quote") { 1_000_000 } else { n(&product, "stock") };
     let item = s(&product, "id").to_owned();
     let outcome = change(|state| {
         if let Some(line) = state.cart.iter_mut().find(|line| s(&line.product, "id") == item) {
@@ -32,7 +49,7 @@ fn add_sale(product: Value) {
             line.product = product;
         } else {
             if stock <= 0 || state.cart.len() >= 100 { return false; }
-            state.cart.push(SaleItem { product, quantity: 1 });
+            state.cart.push(SaleItem { product, quantity: 1, discount: discounts::Draft::default() });
         }
         true
     });
@@ -88,8 +105,8 @@ fn batch_events(value: &str) {
             Ok(data) => {
                 let mut entries = String::new();
                 for item in rows(&data) {
-                    entries += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{} · {}</small></div><strong>{:+}</strong></div>"#,
-                        val(item, "reason"), val(item, "actor"), iso_date(s(item, "created_at")), n(item, "delta"));
+                    entries += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{} · {}</small></div><div class="row-actions"><strong>{:+}</strong>{}</div></div>"#,
+                        val(item, "reason"), val(item, "actor"), iso_date(s(item, "created_at")), n(item, "delta"), ui::extras::print_menu("stock", s(item, "id"), "", false));
                 }
                 if entries.is_empty() { entries = ui::empty("No manual adjustments", "Stock changes from sales and purchases appear on their documents."); }
                 if page > 1 {
@@ -107,10 +124,6 @@ fn batch_events(value: &str) {
 fn document_dialog(action: &str) {
     let action = action.to_owned();
     let record = state(|state| s(&state.data, "id").to_owned());
-    if action == "return" && state(|state| s(&state.data, "kind") == "sale" || !s(&state.data, "account_id").is_empty()) {
-        open(&action, &record);
-        return;
-    }
     spawn_local(async move {
         match api("GET", "/api/accounts", Value::Null).await {
             Ok(accounts) if state(|state| state.page_name() == "document" && s(&state.data, "id") == record) => {
@@ -121,6 +134,35 @@ fn document_dialog(action: &str) {
             Err(error) => failed(error),
         }
     });
+}
+fn lookup_customers(q: String, page: i64) {
+    spawn_local(async move {
+        match api("GET", &format!("/api/customers?lookup=1&q={}&page={}", query(&q), page), Value::Null).await {
+            Ok(data) if state(|state| state.page_name() == "pos") => {
+                show_dialog("Select customer", &ui::extras::customer_picker(&q, &data));
+                change(|state| { state.lookup_q = q; state.lookup = data; });
+            }
+            Ok(_) => {}
+            Err(error) => failed(error),
+        }
+    });
+}
+fn set_discount(form: &HtmlFormElement, id: &str, body: &Value) {
+    let discount = discounts::Draft { mode: s(body, "mode").into(), value: s(body, "value").into() };
+    let accepted = change(|state| {
+        if id.is_empty() {
+            if discounts::totals(&state.cart, &discount).is_none() { return false; }
+            state.bill_discount = discount;
+        } else {
+            let Some(line) = state.cart.iter_mut().find(|line| s(&line.product, "id") == id) else { return false; };
+            let gross = n(&line.product, "price_cents") * line.quantity;
+            if discount.cents_off(gross).is_none() { return false; }
+            line.discount = discount;
+        }
+        true
+    });
+    if accepted { close_dialog(); render(); }
+    else { error_in_form(form, "Discounts must be within the available amount or 0–100%."); }
 }
 pub(super) fn click(event: Event) {
     let Some(element) = event_target(&event) else { return; };
@@ -133,6 +175,16 @@ pub(super) fn click(event: Event) {
         "close" => close_dialog(),
         "retry" => reload(),
         "cart" => { if let Some(cart) = super::element("cart") { cart.scroll_into_view(); focus("cart"); } }
+        "customer-lookup" => lookup_customers(String::new(), 1),
+        "lookup-page" => lookup_customers(state(|state| state.lookup_q.clone()), value.parse().unwrap_or(1)),
+        "choose-customer" => {
+            change(|state| {
+                if let Some(customer) = rows(&state.lookup).iter().find(|row| s(row, "id") == value) { state.sale_customer = customer.clone(); }
+            });
+            close_dialog();
+            render();
+        }
+        "remove-customer" => { change(|state| state.sale_customer = Value::Null); render(); }
         "page" => {
             if let Ok(page) = value.parse() {
                 change(|state| state.page = page);
@@ -152,7 +204,6 @@ pub(super) fn click(event: Event) {
         "minus-sale" => adjust_sale(&value, -1),
         "scan-pos" => scan(true, String::new()),
         "scan-field" => scan(false, value),
-        "print" => { let _ = window().print(); }
         "batch-events" => batch_events(&value),
         "return" | "pay" => document_dialog(&action),
         "remove-receive" => {
@@ -209,6 +260,12 @@ fn mutation(action: &str, id: &str) -> Option<(&'static str, String, &'static st
         "login" => ("POST", "/api/login".into(), ""),
         "password" => ("POST", "/api/password".into(), "Password saved."),
         "checkout" => ("POST", "/api/sales".into(), "Sale completed."),
+        "quote" => ("POST", "/api/quotations".into(), "Quotation created."),
+        "new-customer" | "pos-customer" => ("POST", "/api/customers".into(), "Customer created."),
+        "edit-customer" => ("PUT", format!("/api/customers/{}", query(id)), "Customer saved."),
+        "collect-debt" => ("POST", format!("/api/customers/{}/payments", query(id)), "Customer payment recorded."),
+        "close-cash" => ("POST", "/api/cash-closings".into(), "Cash closing recorded."),
+        "receipt-settings" => ("PUT", "/api/receipt-settings".into(), "Receipt settings saved."),
         "purchase" => ("POST", "/api/purchases".into(), "Purchase recorded."),
         "new-product" => ("POST", "/api/products".into(), "Product added."),
         "edit-product" => ("PUT", format!("/api/products/{}", query(id)), "Product updated."),
@@ -237,11 +294,16 @@ fn prepare(action: &str, body: &mut Value) -> Result<(), &'static str> {
             body["permissions"] = json!(["pos", "sales", "purchases", "inventory", "finance"].into_iter()
                 .filter(|key| s(body, key) == "1").collect::<Vec<_>>());
         }
-        "checkout" => {
+        "checkout" | "quote" => {
             body["account_id"] = body["sale_account"].clone();
-            body["contact"] = body["sale_contact"].clone();
+            body["contact"] = json!(state(|state| state.sale_contact.clone()));
+            body["customer_id"] = state(|state| state.sale_customer["id"].clone());
+            body["paid"] = body["sale_paid"].clone();
+            body["valid_until"] = body["quote_valid"].clone();
+            body["notes"] = body["quote_note"].clone();
+            body["discount"] = state(|state| state.bill_discount.payload());
             body["items"] = state(|state| Value::Array(state.cart.iter().map(|line| json!({
-                "product_id": s(&line.product, "id"), "quantity": line.quantity
+                "product_id": s(&line.product, "id"), "quantity": line.quantity, "discount": line.discount.payload()
             })).collect()));
         }
         "purchase" => {
@@ -278,9 +340,25 @@ async fn apply(action: &str, data: Value) {
     match action {
         "login" => { change(|state| { state.user = data; state.inline_error.clear(); }); navigate(); }
         "password" => sync_session().await,
-        "checkout" => {
-            change(|state| { state.cart.clear(); state.sale_contact.clear(); state.last_receipt = data; });
-            reload();
+        "checkout" | "quote" => {
+            let quotation = action == "quote";
+            let route = format!("quotation/{}", s(&data, "id"));
+            change(|state| {
+                state.cart.clear();
+                state.sale_contact.clear();
+                state.sale_customer = Value::Null;
+                state.sale_paid.clear();
+                state.quote_valid.clear();
+                state.quote_note.clear();
+                state.bill_discount = discounts::Draft::default();
+                if !quotation { state.last_receipt = data; }
+            });
+            if quotation { go(&route); } else { reload(); }
+        }
+        "pos-customer" => {
+            change(|state| state.sale_customer = data);
+            close_dialog();
+            render();
         }
         "purchase" => {
             change(|state| { state.purchase.clear(); state.supplier.clear(); state.purchase_account.clear(); });
@@ -304,6 +382,20 @@ pub(super) fn submit(event: Event) {
         return;
     }
     if action == "purchase-item" { local_purchase_item(&form, &id, body); return; }
+    if action == "discount" { set_discount(&form, &id, &body); return; }
+    if action == "customer-lookup" { lookup_customers(s(&body, "q").trim().into(), 1); return; }
+    if action == "report-filter" {
+        let from = s(&body, "from");
+        let to = s(&body, "to");
+        if !from.is_empty() && from > to { error_in_form(&form, "The start date must be on or before the end date."); return; }
+        change(|state| {
+            state.query = s(&body, "q").trim().into();
+            state.report_from = from.into();
+            state.report_to = to.into();
+        });
+        reload();
+        return;
+    }
     let Some((method, path, success)) = mutation(&action, &id) else { return; };
     if let Err(error) = prepare(&action, &mut body) { error_in_form(&form, error); return; }
     change(|state| state.busy = true);

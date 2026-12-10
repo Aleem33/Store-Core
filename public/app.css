@@ -238,6 +238,26 @@ dialog::backdrop { background: #0e1b30aa; }
   .detail-list > div { grid-template-columns: minmax(0, 1fr); }
   .stepper button { width: 40px; height: 40px; }
 }
+.print-menu { position: relative; display: inline-block; flex: 0 0 auto; }
+.print-menu > summary { display: inline-flex; list-style: none; cursor: pointer; }
+.print-menu > summary::-webkit-details-marker { display: none; }
+.print-menu[open] > summary { background: var(--blue-light); color: var(--blue-dark); }
+.print-menu > div { position: absolute; z-index: 3; top: calc(100% + 5px); right: 0; min-width: 155px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: 0 5px 18px #14223f25; }
+.small-actions > .print-menu > div { right: auto; left: 0; }
+.print-menu a { display: block; white-space: nowrap; padding: 9px; border-radius: 5px; font-size: .84rem; }
+.print-menu a:hover, .print-menu a:focus-visible { background: var(--blue-light); }
+.checkout-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; }
+.cart-row .btn.small { margin-top: .35rem; }
+.cart-discounts { display: grid; gap: .35rem; color: var(--muted); font-size: .89rem; }
+.cart-discounts span { display: flex; justify-content: space-between; gap: .3rem; }
+.cart-discounts strong { color: var(--ink); }
+.field-hint, .receipt-preview { font-size: .88rem; }
+.receipt-preview { text-align: center; background: var(--blue-light); border-radius: 10px; padding: 12px; }
+.report-scroll { overflow: auto; padding-bottom: .5rem; }
+.report-table { border-collapse: collapse; min-width: 620px; width: 100%; font-size: .88rem; }
+.report-table th, .report-table td { vertical-align: top; text-align: left; padding: .65rem .45rem; border-bottom: 1px solid var(--line); }
+.report-table th { background: var(--blue-light); }
+.report-nav { margin-bottom: .85rem; }
 @media print {
   body { background: #fff; }
   .workspace { display: block; }

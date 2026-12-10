@@ -91,8 +91,9 @@ fn return_fields(state: &State) -> String {
         list += &field(&format!("{} · Batch {} (up to {})", s(item, "product_name"), s(item, "lot"), count),
             &format!("return_{}", s(item, "id")), "number", "0", &format!(r#"inputmode="numeric" min="0" max="{}" step="1""#, count));
     }
-    if s(record, "kind") == "purchase" && s(record, "account_id").is_empty() {
-        list += &select("Refund account, if the supplier returns money", "account_id", &account_options(&state.accounts, "", "Choose an account"), false);
+    if !items(&state.accounts).is_empty() {
+        let hint = if s(record, "account_id").is_empty() { "Select if money is refunded" } else { "Use original account" };
+        list += &select("Refund account", "account_id", &account_options(&state.accounts, "", hint), false);
     }
     list
 }
@@ -100,6 +101,10 @@ pub(crate) fn dialog_content(state: &State, action: &str, id: &str) -> Option<(S
     let item = rows(&state.data).iter().find(|item| s(item, "id") == id).unwrap_or(&Value::Null);
     let (title, fields, label) = match action {
         "new-product" => ("Add product", product_fields(&Value::Null), "Add product"),
+        "new-customer" | "pos-customer" => ("Add customer", extras::customer_fields(&Value::Null), "Add customer"),
+        "edit-customer" => ("Edit customer", extras::customer_fields(&state.data), "Save customer"),
+        "collect-debt" => return Some(("Record debt payment".into(), extras::collect_form(state, id))),
+        "bill-discount" | "line-discount" => return super::checkout::discount_form(state, id),
         "edit-product" => ("Edit product", product_fields(item), "Save product"),
         "edit-batch" => ("Edit batch", batch_fields(item), "Save batch"),
         "new-staff" => ("Add staff member", staff_fields(&Value::Null), "Create account"),

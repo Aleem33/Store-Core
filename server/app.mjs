@@ -4,6 +4,10 @@ import { authFor, provisionOwner } from './auth.mjs';
 import { openDatabase } from './db.mjs';
 import { administration } from './administration.mjs';
 import { documents } from './documents.mjs';
+import { quotations } from './selling.mjs';
+import { retail } from './retail.mjs';
+import { reportRoutes } from './reports.mjs';
+import { printing } from './printing.mjs';
 import { inventoryAndFinance } from './store.mjs';
 import { AppError, reject, todayAt } from './validation.mjs';
 
@@ -65,6 +69,10 @@ export async function createApp(config = process.env) {
     next();
   });
   documents(api, db);
+  quotations(api, db);
+  retail(api, db, timeZone);
+  reportRoutes(api, db, timeZone);
+  printing(api, db, timeZone);
   inventoryAndFinance(api, db, timeZone);
   api.use((_req, _res) => reject(404, 'This endpoint does not exist.'));
   app.get('/runtime/store_core_bg.wasm', (_req, res) => res.type('application/wasm').sendFile(root + '/wasm/store_core_bg.wasm', { maxAge: '5m' }));

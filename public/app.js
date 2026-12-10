@@ -1,4 +1,4 @@
-import initialize, { run } from './wasm/store_core.js';
+import initialize, { run } from './wasm/store_core.js?v=2';
 
 let scannerLoad;
 let scannerControls;
@@ -116,7 +116,7 @@ window.StoreCore = {
 };
 
 try {
-  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm', window.location.origin) });
+  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=2', window.location.origin) });
   run();
 } catch (error) {
   console.error(error);

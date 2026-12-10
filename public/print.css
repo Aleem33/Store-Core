@@ -1,0 +1,52 @@
+* { box-sizing: border-box; }
+html { color: #162135; background: #eaf0f8; font: 15px Inter, "Segoe UI", system-ui, sans-serif; }
+body { margin: 0; }
+.paper { width: min(calc(100% - 24px), 210mm); margin: 18px auto; padding: 12mm; background: white; box-shadow: 0 3px 25px #29385522; }
+header, footer { text-align: center; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 28px; line-height: 1.1; }
+h2 { font-size: 21px; }
+header p, footer p, .note { white-space: pre-line; overflow-wrap: anywhere; }
+header p, section p { margin-top: 4px; color: #445470; }
+.title { margin: 22px 0 10px; border-top: 1px solid #aebbd0; padding-top: 12px; }
+.details, .totals { margin: 12px 0; }
+.details:empty, .totals:empty { display: none; }
+dl div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; break-inside: avoid; }
+dt { font-weight: 650; }
+dd { margin: 0; text-align: right; white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; table-layout: fixed; font-size: .9em; }
+th, td { padding: 7px 5px; border-bottom: 1px solid #c5cfdf; text-align: left; overflow-wrap: anywhere; vertical-align: top; }
+th { background: #ecf2fb; }
+tr { break-inside: avoid; }
+.note { margin: 8px 0; }
+.totals { border-top: 1px solid #aebbd0; padding-top: 5px; }
+footer { border-top: 1px solid #aebbd0; padding-top: 10px; margin-top: 14px; font-size: .87em; break-inside: avoid; }
+footer strong, footer a { display: block; margin-top: 3px; }
+.print-tools { display: grid; justify-items: center; gap: 8px; padding: 12px; text-align: center; }
+.print-tools > div { display: flex; gap: 8px; }
+.print-tools p { color: #445470; max-width: 40ch; }
+.print-tools button, .print-tools a { padding: 8px 12px; font: inherit; background: #244dbb; border: 0; border-radius: 7px; color: #fff; text-decoration: none; cursor: pointer; }
+.thermal58, .thermal80 { font-family: "Segoe UI", Arial, sans-serif; font-size: 11px; }
+.thermal58 .paper, .thermal80 .paper { color: #000; padding: 2mm; }
+.thermal58 .paper { width: 48mm; }
+.thermal80 .paper { width: 70mm; }
+.thermal58 h1, .thermal80 h1 { font-size: 15px; }
+.thermal58 h2, .thermal80 h2 { font-size: 13px; }
+.thermal58 .title, .thermal80 .title { margin-top: 11px; padding-top: 6px; }
+.thermal58 table, .thermal80 table, .thermal58 tbody, .thermal80 tbody, .thermal58 td, .thermal80 td { display: block; }
+.thermal58 thead, .thermal80 thead { display: none; }
+.thermal58 tr, .thermal80 tr { display: block; border-bottom: 1px dashed #666; padding: 3px 0; }
+.thermal58 td, .thermal80 td { border: none; padding: 1px 0; }
+.thermal58 td[data-label]::before, .thermal80 td[data-label]::before { content: attr(data-label) " "; font-weight: 700; }
+@media print {
+  html, body { background: white; color: black; }
+  .print-tools { display: none; }
+  .paper { width: 100%; padding: 0; margin: 0; box-shadow: none; }
+  .thermal58 .paper, .thermal80 .paper { max-width: 100%; padding: 0; margin: 0; }
+  header p, section p { color: black; }
+}
+@page { margin: 3mm; }
+@media screen and (max-width: 550px) {
+  .a4 .paper { padding: 14px; }
+  .a4 table { font-size: .73em; }
+}

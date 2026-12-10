@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "node scripts/check-build.mjs",
     "build:frontend": "wasm-pack build frontend --release --target web --out-dir ../public/wasm --out-name store_core --no-pack",
@@ -13,6 +15,7 @@
   "dependencies": {
     "@zxing/browser": "^0.1.5",
     "express": "^5.1.0",
-    "mysql2": "^3.14.1"
+    "mysql2": "^3.14.1",
+    "pdfkit": "^0.21.0"
   }
 }
