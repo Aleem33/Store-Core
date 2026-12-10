@@ -116,7 +116,7 @@ window.StoreCore = {
 };
 
 try {
-  await initialize();
+  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm', window.location.origin) });
   run();
 } catch (error) {
   console.error(error);

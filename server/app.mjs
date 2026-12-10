@@ -67,6 +67,7 @@ export async function createApp(config = process.env) {
   documents(api, db);
   inventoryAndFinance(api, db, timeZone);
   api.use((_req, _res) => reject(404, 'This endpoint does not exist.'));
+  app.get('/runtime/store_core_bg.wasm', (_req, res) => res.type('application/wasm').sendFile(root + '/wasm/store_core_bg.wasm', { maxAge: '5m' }));
   app.get('/vendor/scanner.js', (_req, res) => res.sendFile(scanner, { maxAge: '1d' }));
   app.use(express.static(root, { index: false, maxAge: '5m' }));
   app.get(['/', '/app/{*path}'], (_req, res) => res.sendFile(root + '/index.html', { maxAge: 0 }));
