@@ -47,7 +47,7 @@ window.StoreCore = {
     const file = input.files?.[0];
     if (!file) return JSON.stringify({ error: 'Choose a receipt photo.' });
     try {
-      const { scanPurchaseInvoice } = await import('./purchase-ocr.mjs?v=1');
+      const { scanPurchaseInvoice } = await import('./purchase-ocr.js?v=1');
       return JSON.stringify(await scanPurchaseInvoice(file));
     } catch {
       return JSON.stringify({ error: 'Invoice scanning could not load. Check your connection and try again.' });

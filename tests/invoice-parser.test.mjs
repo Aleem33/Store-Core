@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseInvoice } from '../public/invoice-parser.mjs';
+import { parseInvoice } from '../public/invoice-parser.js';
 
 function text(value, x, y) {
   return { text: value, score: 0.99, poly: [[x, y], [x + 38, y], [x + 38, y + 16], [x, y + 16]] };

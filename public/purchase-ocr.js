@@ -1,4 +1,4 @@
-import { parseInvoice } from './invoice-parser.mjs?v=1';
+import { parseInvoice } from './invoice-parser.js?v=1';
 
 const runtime = '/runtime/invoice-ocr/v1/';
 let pipeline;
