@@ -39,6 +39,14 @@ export async function deleteStore(db, storeId, confirmation) {
   });
 }
 
+export async function removeExpiredPublicDemos(db, now) {
+  const expired = await db.all('SELECT store_id FROM public_demo_stores WHERE expires <= ? ORDER BY expires LIMIT 12', [now]);
+  for (const demo of expired) {
+    try { await deleteStore(db, demo.store_id, 'Demo Super Mart'); }
+    catch (error) { if (error.status !== 404) throw error; }
+  }
+}
+
 export async function removeDemoStores(db) {
   for (const storeId of removedDemoStores) {
     const store = await db.one('SELECT name FROM stores WHERE id = ?', [storeId]);

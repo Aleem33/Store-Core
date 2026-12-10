@@ -10,7 +10,8 @@ const indexes = [
   ['stock_history', 'stock_events', 'batch_id, created_at'], ['customer_store', 'customers', 'store_id, name'],
   ['quotes_history', 'quotations', 'store_id, created_at'], ['customer_payments_history', 'customer_payments', 'store_id, customer_id, created_at'],
   ['closing_history', 'cash_closings', 'store_id, business_date'], ['ledger_account_history', 'ledger', 'store_id, account_id, created_at'],
-  ['subscription_receipt_review', 'subscription_receipts', 'status, submitted_at']
+  ['subscription_receipt_review', 'subscription_receipts', 'status, submitted_at'],
+  ['public_demo_expiry', 'public_demo_stores', 'expires']
 ];
 const migrations = schema.split(';').map(statement => statement.trim()).filter(Boolean);
 function sqlSession(connection, sqlite) {

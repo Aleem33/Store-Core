@@ -82,10 +82,10 @@ fn login(state: &State) -> String {
       <form data-form="login" class="stack">
         {}{}
         {}
-      </form></div><footer>Store Core</footer></div></div>"#, brand(), brand(), error,
+      </form><button type="button" class="btn auth-demo" data-act="try-demo"{}>{}</button></div><footer>Store Core</footer></div></div>"#, brand(), brand(), error,
         field("Email address", "email", "email", "", r#"required maxlength="254" autocomplete="username" placeholder="you@example.com""#),
         field("Password", "password", "password", "", r#"required minlength="6" maxlength="128" autocomplete="current-password" placeholder="Enter your password""#),
-        action_label("Sign in", state.busy))
+        action_label("Sign in", state.busy), disabled(state.busy), "Try Demo")
 }
 fn forced_password(state: &State) -> String {
     format!(r#"<div class="password-page"><div class="panel">{}
@@ -167,7 +167,8 @@ pub(crate) fn render(state: &State) -> String {
     if state.required_password() { return forced_password(state); }
     let (title, summary, actions) = page_title(state);
     let notice = if state.user["demo_store"] == true {
-        format!(r#"<div class="notice success checkout-notice"><strong>Demo Super Mart</strong>{}</div>"#, button("Return to platform", "return-platform", "", "btn small"))
+        let (label, action) = if state.user["public_demo"] == true { ("Exit demo", "logout") } else { ("Return to platform", "return-platform") };
+        format!(r#"<div class="notice success checkout-notice"><strong>Demo Super Mart</strong>{}</div>"#, button(label, action, "", "btn small"))
     } else if state.locked() {
         r#"<div class="notice danger" role="status">This store’s subscription is inactive. Contact your administrator to restore access.</div>"#.into()
     } else { String::new() };

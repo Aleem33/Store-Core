@@ -1,10 +1,10 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
-import { authFor, provisionOwner } from './auth.mjs';
+import { authFor, hashPassword, provisionOwner } from './auth.mjs';
 import { openDatabase } from './db.mjs';
 import { administration } from './administration.mjs';
 import { documents } from './documents.mjs';
-import { removeDemoStores } from './deletion.mjs';
+import { removeDemoStores, removeExpiredPublicDemos } from './deletion.mjs';
 import { seedDemoMart } from './demo-mart.mjs';
 import { subscriptionReceipts } from './subscription-receipts.mjs';
 import { quotations } from './selling.mjs';
@@ -27,7 +27,8 @@ export async function createApp(config = process.env) {
   try {
     await provisionOwner(db, config);
     await removeDemoStores(db);
-    await seedDemoMart(db, timeZone);
+    await seedDemoMart(db, timeZone, hashPassword);
+    await removeExpiredPublicDemos(db, Math.floor(Date.now() / 1000));
   }
   catch (error) { await db.close(); throw error; }
   const app = express();
@@ -66,6 +67,7 @@ export async function createApp(config = process.env) {
     res.set('Cache-Control', 'no-store').json({ ok: true });
   });
   api.post('/login', auth.signIn);
+  api.post('/demo/start', auth.startPublicDemo);
   api.post('/logout', auth.signOut);
   api.use(auth.session);
   api.get('/session', (req, res) => res.json(req.user));

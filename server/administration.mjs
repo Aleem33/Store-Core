@@ -11,10 +11,19 @@ async function payment(db) {
   return row || blankPayment;
 }
 export function administration(api, db) {
+  async function protectDemo(storeId) {
+    if (storeId.toLowerCase() === demoStore || await db.one('SELECT store_id FROM public_demo_stores WHERE store_id = ?', [storeId])) {
+      reject(403, 'Demo access is managed from Stores.');
+    }
+  }
+  api.use('/staff', (req, _res, next) => {
+    if (req.user.public_demo) reject(403, 'Staff accounts are unavailable in the public demo.');
+    next();
+  });
   api.get('/platform/stores', async (req, res) => {
     requireRole(req, 'platform');
     const page = integer(req.query.page ?? '1', 'Page', 1, 10000);
-    const rows = await db.all("SELECT s.*, u.id AS owner_id, u.name AS owner_name, u.email AS owner_email FROM stores s JOIN users u ON u.store_id = s.id AND u.role = 'owner' WHERE s.id <> ? ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?", [demoStore, 41, (page - 1) * 40]);
+    const rows = await db.all("SELECT s.*, u.id AS owner_id, u.name AS owner_name, u.email AS owner_email FROM stores s JOIN users u ON u.store_id = s.id AND u.role = 'owner' WHERE s.id <> ? AND NOT EXISTS (SELECT 1 FROM public_demo_stores d WHERE d.store_id = s.id) ORDER BY s.created_at DESC, s.id LIMIT ? OFFSET ?", [demoStore, 41, (page - 1) * 40]);
     res.json(pageOf(rows, page, 40));
   });
   api.post('/platform/stores', async (req, res) => {
@@ -38,7 +47,7 @@ export function administration(api, db) {
   api.put('/platform/stores/:id', async (req, res) => {
     requireRole(req, 'platform');
     const storeId = id(req.params.id);
-    if (storeId.toLowerCase() === demoStore) reject(403, 'Demo access is managed from Stores.');
+    await protectDemo(storeId);
     const body = req.body;
     const name = field(body.name, 'Store name');
     const expiry = date(body.expiry, 'Expiry date');
@@ -53,7 +62,7 @@ export function administration(api, db) {
   api.post('/platform/stores/:id/reset', async (req, res) => {
     requireRole(req, 'platform');
     const storeId = id(req.params.id);
-    if (storeId.toLowerCase() === demoStore) reject(403, 'Demo access is managed from Stores.');
+    await protectDemo(storeId);
     const hash = await hashPassword(req.body.password);
     await db.transaction(async tx => {
       const owner = selectRow(await tx.one("SELECT id FROM users WHERE store_id = ? AND role = 'owner'" + tx.lock, [storeId]), 'Store owner');
@@ -64,7 +73,7 @@ export function administration(api, db) {
   api.delete('/platform/stores/:id', async (req, res) => {
     requireRole(req, 'platform');
     const storeId = id(req.params.id);
-    if (storeId.toLowerCase() === demoStore) reject(403, 'Demo access is managed from Stores.');
+    await protectDemo(storeId);
     res.json(await deleteStore(db, storeId, req.body.confirmation));
   });
   api.get('/platform/payment', async (req, res) => {

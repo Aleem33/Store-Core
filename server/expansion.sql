@@ -138,3 +138,9 @@ CREATE TABLE IF NOT EXISTS batch_prices (
   sale_cents BIGINT NOT NULL,
   FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS public_demo_stores (
+  store_id VARCHAR(36) PRIMARY KEY,
+  expires BIGINT NOT NULL,
+  FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE
+);

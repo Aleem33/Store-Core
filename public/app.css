@@ -48,6 +48,7 @@ small { font-size: .82rem; }
 .auth-card h2 { font-size: 2.6rem; margin: .65rem 0 .5rem; }
 .auth-card > p { margin-bottom: 1.6rem; line-height: 1.55; }
 .auth-card .primary { width: 100%; margin-top: .3rem; }
+.auth-demo { width: 100%; margin-top: .75rem; }
 .auth-form-area footer { position: absolute; bottom: 1.5rem; color: var(--muted); font-size: .8rem; }
 .auth-mobile-brand { display: none; }
 .motif { pointer-events: none; position: absolute; inset: auto 0 0 auto; height: min(40%, 310px); width: 80%; opacity: .8; }

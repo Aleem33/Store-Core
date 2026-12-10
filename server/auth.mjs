@@ -2,6 +2,8 @@ import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { email, permissions, reject, todayAt } from './validation.mjs';
 import { demoOwner, demoStore } from './demo-accounts.mjs';
+import { insertDemoMart } from './demo-mart.mjs';
+import { removeExpiredPublicDemos } from './deletion.mjs';
 
 const derive = promisify(scrypt);
 const fakeHash = '0'.repeat(32) + ':' + '0'.repeat(64);
@@ -37,14 +39,15 @@ export function presentSession(user, timeZone) {
     store_name: user.store_name, permissions: user.role === 'owner' ? permissions : JSON.parse(user.permissions),
     must_change: Boolean(user.must_change), today: todayAt(timeZone),
     receipt_paper: user.receipt_paper || 'a4', auto_print: Boolean(user.auto_print),
-    demo_store: user.store_id === demoStore,
+    demo_store: user.store_id === demoStore || Boolean(user.public_demo),
+    public_demo: Boolean(user.public_demo),
     subscription: user.role === 'owner' ? {
       status: user.store_status, expiry: user.expiry, due_cents: user.due_cents
     } : null,
     store_locked: user.role !== 'platform' && (user.store_status !== 'active' || user.expiry < todayAt(timeZone))
   };
 }
-const userJoin = 'SELECT u.*, s.name AS store_name, s.status AS store_status, s.expiry, s.due_cents, r.paper AS receipt_paper, r.auto_print FROM users u LEFT JOIN stores s ON s.id = u.store_id LEFT JOIN receipt_print_preferences r ON r.store_id = s.id';
+const userJoin = 'SELECT u.*, s.name AS store_name, s.status AS store_status, s.expiry, s.due_cents, r.paper AS receipt_paper, r.auto_print, d.store_id AS public_demo FROM users u LEFT JOIN stores s ON s.id = u.store_id LEFT JOIN receipt_print_preferences r ON r.store_id = s.id LEFT JOIN public_demo_stores d ON d.store_id = s.id';
 function rawToken(req, name = cookieName) {
   const pointer = (req.get('cookie') || '').split(';').map(value => value.trim()).find(value => value.startsWith(name + '='));
   const token = pointer?.slice(name.length + 1);
@@ -80,7 +83,7 @@ export function authFor(db, config) {
     limit('login:' + login, 12);
     const user = await db.one(userJoin + ' WHERE u.email = ?', [login]);
     const valid = await matchesPassword(password, user?.password_hash || fakeHash);
-    if (!user || !valid || !user.enabled) reject(401, 'Email or password is incorrect.');
+    if (!user || !valid || !user.enabled || user.public_demo) reject(401, 'Email or password is incorrect.');
     attempts.delete('login:' + login);
     const raw = randomBytes(32).toString('hex');
     await db.transaction(async tx => {
@@ -124,6 +127,33 @@ export function authFor(db, config) {
     });
     res.json({ ok: true });
   }
+  async function startPublicDemo(req, res) {
+    const currentTime = nowSeconds();
+    const current = tokenFrom(req);
+    if (current) {
+      const active = await db.one(userJoin + ' JOIN sessions t ON t.user_id = u.id WHERE t.token_hash = ? AND t.expires > ? AND u.enabled = 1', [current, currentTime]);
+      if (active?.public_demo) return res.json(presentSession(active, timeZone));
+      if (active) reject(409, 'Sign out of your workspace before opening the public demo.');
+    }
+    limit('public-demo:' + req.ip, 8);
+    await removeExpiredPublicDemos(db, currentTime);
+    const raw = randomBytes(32).toString('hex');
+    const storeId = randomUUID();
+    const ownerId = randomUUID();
+    const expires = currentTime + demoTTL;
+    const user = await db.transaction(async tx => {
+      await tx.one('SELECT id FROM stores WHERE id = ?' + tx.lock, [demoStore]);
+      const count = await tx.one('SELECT COUNT(*) AS total FROM public_demo_stores WHERE expires > ?', [currentTime]);
+      if (Number(count.total) >= 60) reject(503, 'The demo is full right now. Try again shortly.');
+      await insertDemoMart(tx, timeZone, storeId, ownerId, fakeHash, ownerId + '@demo.storecore.example');
+      await tx.run('INSERT INTO public_demo_stores (store_id, expires) VALUES (?, ?)', [storeId, expires]);
+      await tx.run('INSERT INTO sessions VALUES (?, ?, ?)', [digest(raw), ownerId, expires]);
+      return tx.one(userJoin + ' WHERE u.id = ?', [ownerId]);
+    });
+    cookie(res, raw, secure, demoTTL * 1000);
+    if (rawToken(req, returnCookie)) cookie(res, '', secure, 0, returnCookie);
+    res.json(presentSession(user, timeZone));
+  }
   async function startDemo(req, res) {
     requireRole(req, 'platform');
     const user = await db.one(userJoin + ' WHERE u.id = ? AND u.store_id = ? AND u.enabled = 1', [demoOwner, demoStore]);
@@ -159,7 +189,7 @@ export function authFor(db, config) {
     cookie(res, saved, secure, (Number(user.expires) - currentTime) * 1000);
     res.json(presentSession(user, timeZone));
   }
-  return { signIn, session, signOut, changePassword, startDemo, returnFromDemo };
+  return { signIn, session, signOut, changePassword, startDemo, startPublicDemo, returnFromDemo };
 }
 export async function provisionOwner(db, config) {
   if (await db.one("SELECT id FROM users WHERE role = 'platform'")) return;

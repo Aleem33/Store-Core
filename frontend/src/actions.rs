@@ -167,16 +167,24 @@ pub(super) fn click(event: Event) {
         }
         "retry" => reload(),
         "cart" => { if let Some(cart) = super::element("cart") { cart.scroll_into_view(); focus("cart"); } }
-        "open-demo-mart" | "return-platform" => {
+        "try-demo" | "open-demo-mart" | "return-platform" => {
             if state(|state| state.busy) { return; }
-            change(|state| state.busy = true);
-            let enter = action == "open-demo-mart";
+            let (path, route) = match action.as_str() {
+                "try-demo" => ("/api/demo/start", "pos"),
+                "open-demo-mart" => ("/api/platform/demo", "pos"),
+                _ => ("/api/demo/return", "platform"),
+            };
+            change(|state| { state.busy = true; state.inline_error.clear(); });
+            if path == "/api/demo/start" { let _ = control.set_attribute("disabled", ""); }
             spawn_local(async move {
-                let path = if enter { "/api/platform/demo" } else { "/api/demo/return" };
                 let result = api("POST", path, json!({})).await;
                 change(|state| state.busy = false);
                 match result {
-                    Ok(user) => switch_session(user, if enter { "pos" } else { "platform" }),
+                    Ok(user) => switch_session(user, route),
+                    Err(error) if path == "/api/demo/start" => {
+                        change(|state| state.inline_error = error.message);
+                        render();
+                    }
                     Err(error) => failed(error),
                 }
             });

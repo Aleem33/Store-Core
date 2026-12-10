@@ -1,4 +1,4 @@
-import initialize, { run } from './wasm/store_core.js?v=5';
+import initialize, { run } from './wasm/store_core.js?v=6';
 
 let scannerLoad;
 let scannerControls;
@@ -92,7 +92,7 @@ window.StoreCore = {
     if (method !== 'GET') {
       options.headers['Content-Type'] = 'application/json';
       options.body = data || '{}';
-      if (!/^\/api\/(login|logout|password|platform|staff)(?:\/|$)/.test(path)) {
+      if (!/^\/api\/(login|logout|demo|password|platform|staff)(?:\/|$)/.test(path)) {
         pendingKey = method + path + options.body;
         if (pendingMutations.size > 64) pendingMutations.delete(pendingMutations.keys().next().value);
         if (!pendingMutations.has(pendingKey)) pendingMutations.set(pendingKey, crypto.randomUUID());
@@ -103,7 +103,7 @@ window.StoreCore = {
       const response = await fetch(path, options);
       const body = await response.json();
       if (pendingKey && response.status < 500) pendingMutations.delete(pendingKey);
-      if (response.ok && (path === '/api/login' || path === '/api/logout')) pendingMutations.clear();
+      if (response.ok && /^\/api\/(login|logout|demo\/start|demo\/return|platform\/demo)$/.test(path)) pendingMutations.clear();
       return JSON.stringify({ status: response.status, body });
     } catch {
       return JSON.stringify({ status: 0, body: { error: 'Connection interrupted. Check your connection and try again.' } });
@@ -199,7 +199,7 @@ window.StoreCore = {
 };
 
 try {
-  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=5', window.location.origin) });
+  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=6', window.location.origin) });
   run();
 } catch (error) {
   console.error(error);

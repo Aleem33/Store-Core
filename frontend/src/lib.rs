@@ -117,7 +117,8 @@ impl State {
             "customers" | "customer" => self.allows("sales") || self.allows("finance"),
             "quotations" | "quotation" => self.allows("pos") || self.allows("sales"),
             "reports" => ui::extras::report_types(self).next().is_some(),
-            "staff" | "receipt-settings" => self.role() == "owner",
+            "staff" => self.role() == "owner" && self.user["public_demo"] != true,
+            "receipt-settings" => self.role() == "owner",
             "subscription" | "subscription-receipts" => self.role() == "owner" && self.user["demo_store"] != true,
             _ => false,
         }

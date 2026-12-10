@@ -107,4 +107,39 @@ test('monthly payment proof, JPG aliases, selected batches, and confirmed store 
   await removeDemoStores(db);
   await removeDemoStores(db);
   assert.equal((await platform('/api/platform/stores')).items.length, 2);
+
+  const firstVisitor = client();
+  const secondVisitor = client();
+  await platform('/api/demo/start', 'POST', {}, 409);
+  const first = await firstVisitor('/api/demo/start', 'POST', {});
+  const second = await secondVisitor('/api/demo/start', 'POST', {});
+  assert.equal(first.store_name, 'Demo Super Mart');
+  assert.equal(first.public_demo, true);
+  assert.notEqual(first.store_id, second.store_id);
+  assert.equal((await firstVisitor('/api/demo/start', 'POST', {})).store_id, first.store_id);
+  assert.equal((await firstVisitor('/api/session')).store_id, first.store_id);
+  await firstVisitor('/api/platform/stores', 'GET', undefined, 403);
+  await firstVisitor('/api/payment-qr', 'GET', undefined, 403);
+  await firstVisitor('/api/staff', 'POST', {}, 403);
+  await firstVisitor('/api/demo/return', 'POST', {}, 403);
+
+  const [firstRice] = (await firstVisitor('/api/products?q=Basmati')).items;
+  const [secondRice] = (await secondVisitor('/api/products?q=Basmati')).items;
+  const [firstBatch] = (await firstVisitor('/api/products/' + firstRice.id + '/sale-batches')).items;
+  const [secondBatch] = (await secondVisitor('/api/products/' + secondRice.id + '/sale-batches')).items;
+  assert.notEqual(firstBatch.id, secondBatch.id);
+  const [demoCash] = await firstVisitor('/api/accounts');
+  await firstVisitor('/api/sales', 'POST', { account_id: demoCash.id, items: [{ product_id: firstRice.id, batch_id: firstBatch.id, quantity: 1 }] }, 201);
+  assert.equal((await firstVisitor('/api/products/' + firstRice.id + '/sale-batches')).items[0].available, firstBatch.available - 1);
+  assert.deepEqual((await secondVisitor('/api/products/' + secondRice.id + '/sale-batches')).items[0], secondBatch);
+  assert.equal((await platform('/api/platform/stores')).items.length, 2);
+
+  await db.run('UPDATE public_demo_stores SET expires = 0 WHERE store_id = ?', [first.store_id]);
+  await db.run('UPDATE sessions SET expires = 0 WHERE user_id = ?', [first.id]);
+  await firstVisitor('/api/session', 'GET', undefined, 401);
+  const nextDemo = await firstVisitor('/api/demo/start', 'POST', {});
+  assert.notEqual(nextDemo.store_id, first.store_id);
+  assert.equal(await db.one('SELECT id FROM stores WHERE id = ?', [first.store_id]), undefined);
+  await secondVisitor('/api/logout', 'POST', {});
+  await secondVisitor('/api/session', 'GET', undefined, 401);
 });
