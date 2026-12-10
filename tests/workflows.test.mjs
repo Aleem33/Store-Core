@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { createApp } from '../server/index.mjs';
+import { createApp } from '../server/app.mjs';
 
 test('Store onboarding, checkout, returns, accounts and store access', async t => {
   const config = { SQLITE_PATH: ':memory:', OWNER_EMAIL: 'owner@example.test', OWNER_INITIAL_PASSWORD: 'local-owner-seed' };
