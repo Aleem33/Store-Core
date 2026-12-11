@@ -1,4 +1,34 @@
-import initialize, { run } from './wasm/store_core.js?v=12';
+import initialize, { run } from './wasm/store_core.js?v=13';
+import { localize, savedLanguage, translate } from './locale.js?v=1';
+import './print-menu.js?v=1';
+
+let language = savedLanguage();
+const observer = new MutationObserver(changes => {
+  for (const change of changes) {
+    if (change.type === 'characterData') localize(change.target, language);
+    else for (const node of change.addedNodes) localize(node, language);
+  }
+});
+
+function applyLanguage() {
+  const html = document.documentElement;
+  html.lang = language;
+  html.dir = language === 'ur' ? 'rtl' : 'ltr';
+  document.title = translate('Store Core', language);
+  localize(document.body, language);
+  if (language === 'ur') observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  else observer.disconnect();
+}
+
+document.addEventListener('click', event => {
+  if (!event.target.closest?.('[data-language-toggle]')) return;
+  language = language === 'ur' ? 'en' : 'ur';
+  document.cookie = 'storecore_language=' + language + '; Max-Age=31536000; Path=/; SameSite=Lax' +
+    (location.protocol === 'https:' ? '; Secure' : '');
+  applyLanguage();
+});
+
+applyLanguage();
 
 let scannerLoad;
 let scannerControls;
@@ -99,6 +129,7 @@ window.StoreCore = {
       ? { id: active.id, start: active.selectionStart, end: active.selectionEnd } : null;
     const cart = contained && active.dataset.cartField ? { field: active.dataset.cartField, name: active.name } : null;
     element.innerHTML = markup;
+    if (language === 'ur') localize(element, language);
     const next = search ? document.getElementById(search.id) : cart
       ? [...element.querySelectorAll('[data-cart-field]')].find(field => field.dataset.cartField === cart.field && field.name === cart.name)
       : null;
@@ -221,7 +252,7 @@ window.StoreCore = {
 };
 
 try {
-  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=12', window.location.origin) });
+  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=13', window.location.origin) });
   run();
 } catch (error) {
   console.error(error);

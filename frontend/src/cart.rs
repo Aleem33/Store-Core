@@ -22,19 +22,44 @@ pub(super) fn request_batch(product: Value, replace: Option<u32>) {
             Ok(batches) => {
                 let choices = rows(&batches);
                 if choices.is_empty() { tell("No sellable batches are available for this product.", true); return; }
-                if choices.len() == 1 && replace.is_none() {
-                    save_line(product, choices[0].clone(), None);
-                    return;
+                if replace.is_none() {
+                    // Use fresh stock counts so a batch that filled while this cart was open is never reused.
+                    let (existing, product_in_cart) = state(|state| {
+                        let line = state.cart.iter().filter(|line| s(&line.product, "id") == product_id)
+                            .max_by_key(|line| line.batch_priority);
+                        let existing = line.and_then(|line| choices.iter().find(|batch| {
+                            s(batch, "id") == s(&line.batch, "id") && line.quantity < n(batch, "available").min(1_000_000)
+                        }));
+                        (existing, line.is_some())
+                    });
+                    if let Some(batch) = existing {
+                        save_line(product, batch.clone(), None);
+                        return;
+                    }
+                    if choices.len() == 1 && !product_in_cart {
+                        save_line(product, choices[0].clone(), None);
+                        return;
+                    }
                 }
                 if !state(|state| state.batch_request == request_id) { return; }
                 let mut list = String::new();
+                let mut has_room = false;
                 for batch in choices {
-                    let label = format!("Batch {} · {} available · {} each", s(batch, "lot"), n(batch, "available"), money(n(batch, "sale_cents")));
+                    let capacity = n(batch, "available").min(1_000_000);
+                    let available = if replace.is_none() {
+                        let in_cart = state(|state| state.cart.iter().find(|line| s(&line.batch, "id") == s(batch, "id"))
+                            .map_or(0, |line| line.quantity));
+                        (capacity - in_cart).max(0)
+                    } else { capacity };
+                    if replace.is_none() && available == 0 { continue; }
+                    has_room = true;
+                    let label = format!("Batch {} · {} available · {} each", s(batch, "lot"), available, money(n(batch, "sale_cents")));
                     let expiry = if s(batch, "expiry").is_empty() { "No expiry recorded".to_owned() }
                         else { format!("Expires {}", display_date(s(batch, "expiry"))) };
                     list += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div>{}</div>"#,
                         esc(&label), esc(&expiry), ui::button("Select batch", "choose-batch", s(batch, "id"), "btn small"));
                 }
+                if !has_room { tell("All available units for this product are already in the cart.", true); return; }
                 let heading = format!("Select batch for {}", s(&product, "name"));
                 change(|state| state.batch_picker = Some(Picker { product, batches, replace }));
                 show_dialog(&heading, &list);
@@ -64,22 +89,25 @@ fn save_line(product: Value, batch: Value, replace: Option<u32>) -> bool {
         let matching = state.cart.iter().position(|line| {
             s(&line.product, "id") == s(&product, "id") && s(&line.batch, "id") == s(&batch, "id")
         });
+        state.line_sequence = state.line_sequence.wrapping_add(1);
+        let priority = state.line_sequence;
         if let Some(key) = replace {
             let Some(position) = state.cart.iter().position(|line| line.key == key) else { return Err("This line is no longer in the cart."); };
             if matching.is_some_and(|other| position != other) { return Err("That batch already has a separate line in this cart."); }
             let line = &mut state.cart[position];
             if line.quantity > limit { return Err("This batch has fewer units than the quantity on this line."); }
             line.batch = batch;
+            line.batch_priority = priority;
         } else if let Some(position) = matching {
             let line = &mut state.cart[position];
             if line.quantity >= limit { return Err("The selected batch has no more available units."); }
             line.quantity = (line.quantity + 1).max(1);
             line.product = product;
             line.batch = batch;
+            line.batch_priority = priority;
         } else {
             if state.cart.len() >= 100 { return Err("The cart can hold up to 100 lines."); }
-            state.line_sequence = state.line_sequence.wrapping_add(1);
-            state.cart.push(SaleItem { key: state.line_sequence, product, batch, quantity: 1, discount: discounts::Draft::default() });
+            state.cart.push(SaleItem { key: priority, batch_priority: priority, product, batch, quantity: 1, discount: discounts::Draft::default() });
         }
         Ok(())
     });

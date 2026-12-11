@@ -2,7 +2,7 @@ use super::*;
 
 fn row_list(lines: String) -> String { format!(r#"<div class="rows">{}</div>"#, lines) }
 fn headings(value: &Value, title: &str, subtitle: &str, end: &str) -> String {
-    format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div><div class="row-actions">{}</div></div>"#,
+    format!(r#"<div class="item-row"><div><strong data-literal>{}</strong><small>{}</small></div><div class="row-actions">{}</div></div>"#,
         val(value, title), subtitle, end)
 }
 pub(super) fn inventory(state: &State) -> String {
@@ -99,7 +99,7 @@ pub(super) fn finance(state: &State) -> String {
     let mut ledger = String::new();
     for entry in rows(&state.data) {
         let amount = n(entry, "amount_cents");
-        let details = format!("{} · {} · {}", val(entry, "account_name"), entry_label(s(entry, "kind")), iso_date(s(entry, "created_at")));
+        let details = format!(r#"<span data-literal>{}</span> · <span>{}</span> · {}"#, val(entry, "account_name"), entry_label(s(entry, "kind")), iso_date(s(entry, "created_at")));
         let end = format!(r#"<strong class="{} money">{}</strong>"#, if amount < 0 { "negative-text" } else { "positive-text" }, money(amount));
         ledger += &headings(entry, "note", &details, &(end + &extras::print_menu("ledger", s(entry, "id"), "", false)));
     }

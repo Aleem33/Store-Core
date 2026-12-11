@@ -2,7 +2,7 @@ use super::*;
 
 pub(crate) fn delete_dialog(store: &Value) -> (String, String) {
     let name = s(store, "name");
-    let mut fields = format!(r#"<p class="notice danger">Deleting <strong>{}</strong> permanently removes its accounts, inventory, sales, and payment records.</p>"#, esc(name));
+    let mut fields = format!(r#"<p class="notice danger">Permanently deleting {} removes its accounts, inventory, sales, and payment records.</p>"#, esc(name));
     fields += &field(&format!("Type {} to confirm", name), "confirmation", "text", "", r#"required autocomplete="off" maxlength="150""#);
     ("Delete store".into(), form("delete-store", s(store, "id"), &fields, "Permanently delete store"))
 }

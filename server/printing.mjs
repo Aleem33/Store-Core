@@ -6,6 +6,7 @@ import { cash, entryLabel, printedDate, report } from './reports.mjs';
 import { closingDetails, customerPayment, receiptProfile } from './retail.mjs';
 import { authorizeDocument, documentDetails, findCustomer, quoteDetails } from './selling.mjs';
 import { choice, id, selectRow } from './validation.mjs';
+import { translate } from '../public/locale.js';
 
 const company = 'Powered by AleemCore';
 const site = 'aleemcore.com';
@@ -116,37 +117,56 @@ function pairs(rows, className) {
 function footerTexts(profile) {
   return [profile.footer_1, profile.footer_2, profile.footer_3].filter(Boolean);
 }
-function html(model, profile, paper, pdfHref, autoPrint) {
+function html(model, profile, paper, pdfHref, autoPrint, language) {
+  const text = value => esc(translate(value, language));
+  const direction = language === 'ur' ? 'rtl' : 'ltr';
   const table = model.headers.length
     ? '<table><thead><tr>' + model.headers.map(value => '<th scope="col">' + esc(value) + '</th>').join('') +
       '</tr></thead><tbody>' + (model.rows.length ? model.rows.map(row => '<tr>' + row.map((value, index) =>
         '<td data-label="' + esc(model.headers[index]) + '">' + esc(value) + '</td>').join('') + '</tr>').join('')
-        : '<tr><td colspan="' + model.headers.length + '">No matching records</td></tr>') + '</tbody></table>'
+        : '<tr><td colspan="' + model.headers.length + '">' + text('No matching records') + '</td></tr>') + '</tbody></table>'
     : '';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(model.title)}</title><link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/print.css">${paper === 'a4' ? '<link rel="stylesheet" href="/print-a4.css">' : ''}<script src="/print.js?v=3" defer></script></head>
-  <body class="${paper}"${autoPrint ? ' data-auto-print="true"' : ''}><div class="print-tools"><div><button type="button" id="print-button">Print</button><a href="${esc(pdfHref)}">Download A4 PDF</a></div>${paper === "a4" ? "" : `<p>In the print dialog, select your thermal printer and its ${paper === "thermal58" ? "58" : "80"} mm roll size. Turn off browser headers and footers.</p>`}</div><main class="paper"><header><h1>${esc(profile.name)}</h1>${profile.phone ? '<p>' + esc(profile.phone) + '</p>' : ''}${profile.address ? '<p>' + esc(profile.address) + '</p>' : ''}</header>
+  return `<!doctype html><html lang="${language}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(model.title)}</title><link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/print.css?v=2">${paper === 'a4' ? '<link rel="stylesheet" href="/print-a4.css">' : ''}<script src="/print.js?v=4" defer></script></head>
+  <body class="${paper}"${autoPrint ? ' data-auto-print="true"' : ''}><div class="print-tools"><div><button type="button" id="print-button">${text('Print')}</button><a href="${esc(pdfHref)}">${text('Download A4 PDF')}</a></div>${paper === "a4" ? "" : `<p>${text(`In the print dialog, select your thermal printer and its ${paper === "thermal58" ? "58" : "80"} mm roll size. Turn off browser headers and footers.`)}</p>`}</div><main class="paper"><header><h1>${esc(profile.name)}</h1>${profile.phone ? '<p>' + esc(profile.phone) + '</p>' : ''}${profile.address ? '<p>' + esc(profile.address) + '</p>' : ''}</header>
   <section class="title"><h2>${esc(model.title)}</h2><p>${esc(model.caption)}</p></section>${pairs(model.details, 'details')}${table}${pairs(model.totals, 'totals')}${model.notes.map(note => '<p class="note">' + esc(note) + '</p>').join('')}
   <footer>${footerTexts(profile).map(text => '<p>' + esc(text) + '</p>').join('')}<strong>${company}</strong><a href="https://${site}">${site}</a></footer></main></body></html>`;
 }
-function pdf(res, model, profile) {
+function pdf(res, model, profile, language, filename) {
+  const rtl = language === 'ur';
+  // PDFKit normally shapes space-separated words as separate runs.
+  const shaping = value => /\p{Script=Arabic}/u.test(value) && !/[A-Za-z0-9]/.test(value) ? { features: [] } : {};
   const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: model.title, Author: profile.name } });
-  res.type('application/pdf').attachment(model.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.pdf');
+  res.type('application/pdf').attachment(filename);
   doc.pipe(res);
   doc.registerFont('Report', fontPath).font('Report');
   const left = 40;
   const width = doc.page.width - left * 2;
   const bottom = () => doc.page.height - 44;
   const ensure = (height, newPage = () => doc.addPage()) => { if (doc.y + height > bottom()) newPage(); };
-  const center = (text, size, color = '#172137') => doc.fillColor(color).fontSize(size).text(text, left, doc.y, { width, align: 'center' });
+  const center = (text, size, color = '#172137') => doc.fillColor(color).fontSize(size).text(text, left, doc.y, { width, align: 'center', ...shaping(text) });
   center(profile.name, 23);
   if (profile.phone) center(profile.phone, 9);
   if (profile.address) center(profile.address, 9);
   doc.moveDown(.7);
-  doc.fillColor('#244895').fontSize(16).text(model.title, left);
-  if (model.caption) doc.fillColor('#50607b').fontSize(10).text(model.caption, left);
+  const alignment = rtl ? { width, align: 'right' } : { width };
+  doc.fillColor('#244895').fontSize(16).text(model.title, left, doc.y, { ...alignment, ...shaping(model.title) });
+  if (model.caption) doc.fillColor('#50607b').fontSize(10).text(model.caption, left, doc.y, { ...alignment, ...shaping(model.caption) });
   doc.moveDown(.45);
   function keyValue(label, value) {
     doc.fontSize(10);
+    if (rtl) {
+      const labelWidth = width * .45;
+      const valueWidth = width - labelWidth - 12;
+      const labelOptions = { width: labelWidth, align: 'right', ...shaping(label) };
+      const valueOptions = { width: valueWidth, align: 'right', ...shaping(value) };
+      const height = Math.max(doc.heightOfString(label, labelOptions), doc.heightOfString(value, valueOptions));
+      ensure(height);
+      const top = doc.y;
+      doc.fillColor('#172137').text(label, left + valueWidth + 12, top, labelOptions);
+      doc.text(value, left, top, valueOptions);
+      doc.y = top + height + 2;
+      return;
+    }
     const text = label + '  /  ' + value;
     ensure(doc.heightOfString(text, { width }));
     doc.fillColor('#172137').text(text, left, doc.y, { width });
@@ -155,11 +175,11 @@ function pdf(res, model, profile) {
   if (model.headers.length) {
     doc.moveDown(.5);
     const columnWeights = { Qty: .58, Units: .58, Type: .72, Date: 1.24, Reference: 1.37, Item: 1.5, Product: 1.5, "Sale reference": 1.4, "Reference / note": 1.5 };
-    const weights = model.headers.map(label => columnWeights[label] || 1);
+    const weights = model.headers.map((label, index) => columnWeights[model.originalHeaders?.[index] || label] || 1);
     const widths = weights.map(weight => width * weight / weights.reduce((sum, number) => sum + number, 0));
     function row(cells, heading) {
       const y = doc.y;
-      const opts = index => ({ width: widths[index] - 11, lineGap: 0 });
+      const opts = index => ({ width: widths[index] - 11, lineGap: 0, align: rtl ? 'right' : 'left', ...shaping(cells[index]) });
       doc.fontSize(9);
       const height = 10 + Math.max(...cells.map((value, index) => doc.heightOfString(value, opts(index))));
       if (!heading && y + height > bottom()) {
@@ -168,10 +188,11 @@ function pdf(res, model, profile) {
       }
       const top = doc.y;
       if (heading) doc.rect(left, top, width, height).fill('#e7eefb');
-      let x = left;
+      let x = rtl ? left + width : left;
       cells.forEach((value, index) => {
+        if (rtl) x -= widths[index];
         doc.fillColor('#172137').text(value, x + 5, top + 4, opts(index));
-        x += widths[index];
+        if (!rtl) x += widths[index];
       });
       doc.moveTo(left, top + height).lineTo(left + width, top + height).strokeColor('#e1e7ef').stroke();
       doc.x = left;
@@ -180,7 +201,7 @@ function pdf(res, model, profile) {
     ensure(48);
     row(model.headers, true);
     for (const values of model.rows) row(values, false);
-    if (!model.rows.length) doc.fillColor('#50607b').fontSize(10).text('No matching records', left);
+    if (!model.rows.length) doc.fillColor('#50607b').fontSize(10).text(translate('No matching records', language), left, doc.y, alignment);
     doc.moveDown(.5);
   }
   for (const [label, value] of model.totals) keyValue(label, value);
@@ -213,8 +234,27 @@ export function printing(api, db, zone) {
     sendPrint(req, res, model, profile, profile.paper, autoPrint);
   });
 }
+function urduPrintModel(model, forPdf) {
+  const text = value => translate(value, 'ur');
+  const currency = value => !forPdf && /^[-−]?PKR\s/.test(value) ? text(value) : value;
+  return {
+    ...model,
+    title: text(model.title),
+    caption: text(model.caption),
+    originalHeaders: model.headers,
+    headers: model.headers.map(text),
+    details: model.details.map(([label, value]) => [text(label), !forPdf && label === 'Date' ? text(value) : currency(value)]),
+    totals: model.totals.map(([label, value]) => [text(label), currency(value)]),
+    rows: model.rows.map(row => row.map((value, index) =>
+      ['Type', 'Status'].includes(model.headers[index]) || (!forPdf && model.headers[index] === 'Date') ? text(value) : currency(value)))
+  };
+}
+
 function sendPrint(req, res, model, profile, defaultPaper, autoPrint = false) {
-  if (req.query.download === 'pdf') return pdf(res, model, profile);
+  const filename = model.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.pdf';
+  const language = (req.get('cookie') || '').split(';').some(cookie => cookie.trim() === 'storecore_language=ur') ? 'ur' : 'en';
+  if (language === 'ur') model = urduPrintModel(model, req.query.download === 'pdf');
+  if (req.query.download === 'pdf') return pdf(res, model, profile, language, filename);
   const paper = choice(req.query.paper || defaultPaper, paperSizes, 'Paper format');
   if (autoPrint) {
     res.set('X-Frame-Options', 'SAMEORIGIN');
@@ -223,5 +263,5 @@ function sendPrint(req, res, model, profile, defaultPaper, autoPrint = false) {
   }
   const url = new URL(req.originalUrl, 'http://localhost');
   url.searchParams.set('download', 'pdf');
-  res.type('html').send(html(model, profile, paper, url.pathname + url.search, autoPrint));
+  res.type('html').send(html(model, profile, paper, url.pathname + url.search, autoPrint, language));
 }

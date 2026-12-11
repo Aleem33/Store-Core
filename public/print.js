@@ -7,7 +7,7 @@ if (document.body.dataset.autoPrint === 'true') {
     if (createdByCheckout) window.close();
     if (window.parent !== window) window.parent.postMessage('storecore:receipt-printed', location.origin);
   }, { once: true });
-  const printWhenReady = () => setTimeout(() => window.print(), 0);
+  const printWhenReady = () => Promise.resolve(document.fonts?.ready).then(() => setTimeout(() => window.print(), 0));
   if (document.readyState === 'complete') printWhenReady();
   else window.addEventListener('load', printWhenReady, { once: true });
 }

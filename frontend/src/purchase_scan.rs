@@ -58,7 +58,7 @@ pub(super) fn open_item(index: usize) {
         state.scan_products = Value::Null;
     });
     let body = format!(r#"<div class="stack invoice-picker">
-      <p>Match <strong>{}</strong> to a product in your catalog.</p>
+      <p>Match {} to a product in your catalog.</p>
       <label for="invoice-product-query">Search products</label>
       <input id="invoice-product-query" type="search" name="invoice_product_query" value="{}" maxlength="100" placeholder="Name, SKU or barcode">
       <div id="invoice-product-results" aria-live="polite"></div>
@@ -105,7 +105,7 @@ pub(super) fn choose_product(id: &str) {
         rows(&state.scan_invoice).get(state.scan_item_index)?.clone()))) else { return; };
     let mut fields = item;
     fields["sale_price"] = json!(amount(n(&product, "price_cents")));
-    let body = format!("<p>Detected <strong>{}</strong></p>{}", val(&fields, "name"), ui::form("confirm-invoice-item", id,
+    let body = format!("<p>Detected <strong data-literal>{}</strong></p>{}", val(&fields, "name"), ui::form("confirm-invoice-item", id,
         &ui::purchase_item_fields(&fields), "Add item"));
     show_dialog(&format!("Review {}", s(&product, "name")), &body);
 }

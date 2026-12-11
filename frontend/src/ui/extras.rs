@@ -20,7 +20,7 @@ pub(crate) fn print_menu(kind: &str, id: &str, params: &str, show_download: bool
     let links = [("a4", "A4 paper"), ("thermal80", "Thermal 80 mm"), ("thermal58", "Thermal 58 mm")].into_iter()
         .map(|(paper, label)| format!(r#"<a href="{}paper={}" target="_blank" rel="noopener">{}</a>"#, esc(&base), paper, label)).collect::<String>();
     let download = if show_download { format!(r#"<a href="{}download=pdf" download>Download A4 PDF</a>"#, esc(&base)) } else { String::new() };
-    format!(r#"<details class="print-menu"><summary class="btn small">Print</summary><div>{}{}{}</div></details>"#, default, links, download)
+    format!(r#"<details class="print-menu"><summary class="btn small">Print</summary><div popover="manual">{}{}{}</div></details>"#, default, links, download)
 }
 pub(crate) fn receipt_settings(state: &State) -> String {
     let row = &state.data;
@@ -37,7 +37,7 @@ pub(crate) fn receipt_settings(state: &State) -> String {
     block("Printed receipt details", "These details appear on receipts, quotations and reports.", &form("receipt-settings", "", &fields, "Save receipt settings"))
 }
 fn row(title: &str, detail: &str, actions: &str) -> String {
-    format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div><div class="row-actions">{}</div></div>"#, esc(title), esc(detail), actions)
+    format!(r#"<div class="item-row"><div><strong data-literal>{}</strong><small>{}</small></div><div class="row-actions">{}</div></div>"#, esc(title), esc(detail), actions)
 }
 pub(crate) fn customer_fields(customer: &Value) -> String {
     format!(r#"{}<div class="form-grid">{}{}</div><label class="field"><span>Address</span><textarea name="address" maxlength="500" rows="2">{}</textarea></label><label class="field"><span>Internal note</span><textarea name="note" maxlength="500" rows="2">{}</textarea></label>"#,

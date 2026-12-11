@@ -40,7 +40,7 @@ fn cart_row(item: &SaleItem, quote: bool) -> String {
             else { format!("Batch {} · {} available", s(&item.batch, "lot"), n(&item.batch, "available")) };
         format!(r#"<div class="cart-batch"><small>{}</small>{}</div>"#, esc(&detail), button("Change batch", "change-sale-batch", &key, "btn small"))
     };
-    format!(r#"<div class="cart-row sale-line"><div class="cart-line-title"><div><strong>{}</strong><small>{} each</small></div><strong id="cart-line-{}">{}</strong></div>{}
+    format!(r#"<div class="cart-row sale-line"><div class="cart-line-title"><div><strong data-literal>{}</strong><small>{} each</small></div><strong id="cart-line-{}">{}</strong></div>{}
       <div class="line-controls"><div class="stepper"><button type="button" data-act="minus-sale" data-value="{}" aria-label="Decrease {} quantity">−</button>
       <input type="number" name="quantity" data-cart-field="{}" inputmode="numeric" min="1" max="{}" step="1" aria-label="Quantity for {}" value="{}">
       <button type="button" data-act="plus-sale" data-value="{}" aria-label="Increase {} quantity">+</button></div>{}</div></div>"#,

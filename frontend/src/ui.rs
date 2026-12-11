@@ -72,26 +72,28 @@ pub(crate) fn pager_data(data: &Value) -> String {
     format!(r#"<div class="pager"><button type="button" class="btn small" data-act="page" data-value="{}"{}>Previous</button><span>Page {}</span><button type="button" class="btn small" data-act="page" data-value="{}"{}>Next</button></div>"#,
         current - 1, disabled(current <= 1), current, current + 1, disabled(data["more"] != true))
 }
+const LANGUAGE_TOGGLE: &str = r#"<button type="button" class="btn small language-toggle" data-language-toggle aria-label="Change language"><span lang="ur" translate="no">اردو</span><span lang="en" translate="no">English</span></button>"#;
+
 fn login(state: &State) -> String {
     let error = if state.inline_error.is_empty() { String::new() } else { format!(r#"<p class="notice danger" role="alert">{}</p>"#, esc(&state.inline_error)) };
     format!(r#"<div class="auth"><div class="auth-feature"><div class="auth-wordmark">{}</div>
       <div class="auth-copy"><span class="eyebrow">RETAIL OPERATIONS</span><h1>Run your store<br>from one place.</h1><p>Checkout, stock and finances in one workspace.</p></div>
       <div class="motif" aria-hidden="true"><div class="motif-grid"></div><div class="motif-card"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="motif-tag">▦</div></div>
-      </div><div class="auth-form-area"><div class="auth-mobile-brand">{}</div><div class="auth-card"><span class="eyebrow">STORE CORE</span>
+      </div><div class="auth-form-area"><div class="auth-mobile-brand">{}</div><div class="auth-card"><div class="language-row"><span class="eyebrow">STORE CORE</span>{}</div>
       <h2>Sign in</h2><p>Enter your account details to open your workspace.</p>{}
       <form data-form="login" class="stack">
         {}{}
         {}
-      </form><button type="button" class="btn auth-demo" data-act="try-demo"{}>{}</button></div><footer>Store Core</footer></div></div>"#, brand(), brand(), error,
+      </form><button type="button" class="btn auth-demo" data-act="try-demo"{}>{}</button></div><footer>Store Core</footer></div></div>"#, brand(), brand(), LANGUAGE_TOGGLE, error,
         field("Email address", "email", "email", "", r#"required maxlength="254" autocomplete="username" placeholder="you@example.com""#),
         field("Password", "password", "password", "", r#"required minlength="6" maxlength="128" autocomplete="current-password" placeholder="Enter your password""#),
         action_label("Sign in", state.busy), disabled(state.busy), "Try Demo")
 }
 fn forced_password(state: &State) -> String {
-    format!(r#"<div class="password-page"><div class="panel">{}
+    format!(r#"<div class="password-page"><div class="panel"><div class="language-row">{}{}</div>
       <h1>Change your password</h1><p>Set a new password to finish signing in.</p>{}
       <form class="stack" data-form="password">{}{}</form>
-      {}</div></div>"#, brand(),
+      {}</div></div>"#, brand(), LANGUAGE_TOGGLE,
         if state.inline_error.is_empty() { String::new() } else { format!(r#"<p class="notice danger" role="alert">{}</p>"#, esc(&state.inline_error)) },
         password_fields(), action_label("Save password", state.busy), button("Sign out", "logout", "", "btn quiet"))
 }
@@ -117,7 +119,7 @@ fn sidebar(state: &State) -> String {
     format!(r#"<aside class="sidebar">{}
       <div class="store-tile"><span aria-hidden="true">▦</span><div><strong>{}</strong><small>{}</small></div></div>
       <nav aria-label="Main navigation">{}</nav>
-      <div class="side-footer"><span class="avatar" aria-hidden="true">{}</span><div><strong>{}</strong><small>{}</small></div></div>
+      <div class="side-footer"><span class="avatar" aria-hidden="true">{}</span><div data-literal><strong>{}</strong><small>{}</small></div></div>
       </aside>"#, brand(), who, role_label(state.role()), sections, avatar(state), val(&state.user, "name"), val(&state.user, "email"))
 }
 fn avatar(state: &State) -> String {
@@ -179,9 +181,9 @@ pub(crate) fn render(state: &State) -> String {
     } else { modules::view(state) };
     let store = if state.role() == "platform" { "Platform administration".into() } else { val(&state.user, "store_name") };
     format!(r#"<div class="workspace">{}
-      <div class="shell"><header class="topbar"><div class="mobile-mark">{}</div><div class="crumb">{}</div><div class="top-meta"><span>{}</span>{}<span class="avatar" aria-hidden="true">{}</span></div></header>
+      <div class="shell"><header class="topbar"><div class="mobile-mark">{}</div><div class="crumb">{}</div><div class="top-meta"><span>{}</span>{}{}<span class="avatar" aria-hidden="true">{}</span></div></header>
       <div class="content"><div class="page-head"><div><h1>{}</h1><p>{}</p></div><div class="page-actions">{}</div></div>{}{}</div></div>{}</div>"#,
-      sidebar(state), brand(), store, iso_date(s(&state.user, "today")), route_button("My account", "account", "top-account"),
+      sidebar(state), brand(), store, iso_date(s(&state.user, "today")), route_button("My account", "account", "top-account"), LANGUAGE_TOGGLE,
       avatar(state), title, summary, actions, notice, body, mobile_nav(state))
 }
 fn stat(title: &str, number: &str, caption: &str, icon: &str) -> String {

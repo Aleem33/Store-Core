@@ -1,4 +1,8 @@
+@font-face { font-family: "Noto Sans Arabic"; src: url("/fonts/store-urdu.ttf") format("truetype"); font-display: swap; }
 * { box-sizing: border-box; }
+html[lang="ur"], html[lang="ur"] :is(.thermal58, .thermal80) { font-family: "Noto Sans Arabic", "Segoe UI", system-ui, sans-serif; }
+html[lang="ur"] :is(h1, h2) { line-height: 1.7; }
+html[lang="ur"] :is(td, dd, .title p) { unicode-bidi: plaintext; }
 html { color: #162135; background: #eaf0f8; font: 15px Inter, "Segoe UI", system-ui, sans-serif; }
 body { margin: 0; }
 .paper { width: min(calc(100% - 24px), 210mm); margin: 18px auto; padding: 12mm; background: white; box-shadow: 0 3px 25px #29385522; }
@@ -13,9 +17,9 @@ header p, section p { margin-top: 4px; color: #445470; }
 .details:empty, .totals:empty { display: none; }
 dl div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; break-inside: avoid; }
 dt { font-weight: 650; }
-dd { margin: 0; text-align: right; white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
+dd { margin: 0; text-align: end; white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
 table { border-collapse: collapse; width: 100%; margin: 10px 0; table-layout: fixed; font-size: .9em; }
-th, td { padding: 7px 5px; border-bottom: 1px solid #c5cfdf; text-align: left; overflow-wrap: anywhere; vertical-align: top; }
+th, td { padding: 7px 5px; border-bottom: 1px solid #c5cfdf; text-align: start; overflow-wrap: anywhere; vertical-align: top; }
 th { background: #ecf2fb; }
 tr { break-inside: avoid; }
 .note { margin: 8px 0; }

@@ -46,7 +46,7 @@ fn catalog(state: &State, is_pos: bool) -> String {
             else { format!("{} in stock", quantity) };
         let caption = if is_pos { if quantity > 0 { format!("{} in stock", quantity) } else { "Out of stock".into() } } else { val(row, "sku") };
         let action = if is_pos { "add-sale" } else { "purchase-item" };
-        cards += &format!(r#"<button type="button" class="catalog-card" data-act="{}" data-value="{}"{}><span class="catalog-letter" aria-hidden="true">{}</span><span class="catalog-info"><small>{}</small><strong>{}</strong><span>{}</span></span><span class="catalog-price"><strong>{}</strong><span class="add-mark" aria-hidden="true">+</span></span></button>"#,
+        cards += &format!(r#"<button type="button" class="catalog-card" data-act="{}" data-value="{}"{}><span class="catalog-letter" aria-hidden="true">{}</span><span class="catalog-info"><small data-literal>{}</small><strong data-literal>{}</strong><span>{}</span></span><span class="catalog-price"><strong>{}</strong><span class="add-mark" aria-hidden="true">+</span></span></button>"#,
             action, item_id, disabled(is_pos && state.selected() != "quote" && quantity <= 0), esc(&accent.to_string()), category, name, caption, price);
     }
     let body = if cards.is_empty() {
@@ -94,7 +94,7 @@ fn invoice_review(state: &State) -> String {
 fn receiving(state: &State) -> String {
     let mut positions = String::new();
     for (index, line) in state.purchase.iter().enumerate() {
-        positions += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{} units · Batch {} · Cost PKR {} · Sale PKR {} each</small></div><div class="row-actions">{}{}</div></div>"#,
+        positions += &format!(r#"<div class="item-row"><div><strong data-literal>{}</strong><small>{} units · Batch {} · Cost PKR {} · Sale PKR {} each</small></div><div class="row-actions">{}{}</div></div>"#,
             val(&line.product, "name"), val(&line.fields, "quantity"), val(&line.fields, "lot"), val(&line.fields, "unit_cost"), val(&line.fields, "sale_price"),
             button("Edit", "edit-receive-item", &index.to_string(), "btn small"), button("Remove", "remove-receive", &index.to_string(), "btn small"));
     }

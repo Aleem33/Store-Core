@@ -40,6 +40,7 @@ extern "C" {
 #[derive(Clone)]
 struct SaleItem {
     key: u32,
+    batch_priority: u32,
     product: Value,
     batch: Value,
     quantity: i64,

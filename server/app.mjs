@@ -123,6 +123,7 @@ export async function createApp(config = process.env) {
   for (const folder of ['cmaps', 'iccs', 'standard_fonts', 'wasm']) {
     app.use(pdfPrefix + '/' + folder, express.static(pdfRuntime + folder, { index: false, maxAge: '1d' }));
   }
+  app.get('/fonts/store-urdu.ttf', (_req, res) => res.type('font/ttf').sendFile(fileURLToPath(new URL('./fonts/NotoSansArabic.ttf', import.meta.url)), { maxAge: '7d' }));
   app.get('/vendor/scanner.js', (_req, res) => res.sendFile(scanner, { maxAge: '1d' }));
   app.use(express.static(root, { index: false, maxAge: '5m' }));
   app.get('/demo', (_req, res) => res.redirect(302, '/'));
