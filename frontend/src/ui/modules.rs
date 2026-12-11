@@ -65,7 +65,7 @@ fn invoice_review(state: &State) -> String {
         let details = [("Qty", s(row, "quantity")), ("Unit cost PKR", s(row, "unit_cost")), ("Detected amount PKR", s(row, "line_amount"))]
             .into_iter().filter(|(_, value)| !value.is_empty())
             .map(|(label, value)| format!("{} {}", label, esc(value))).collect::<Vec<_>>().join(" · ");
-        detected += &format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div><div class="row-actions">{}{}</div></div>"#,
+        detected += &format!(r#"<div class="item-row"><div><strong data-literal>{}</strong><small>{}</small></div><div class="row-actions">{}{}</div></div>"#,
             val(row, "name"), details, button("Review item", "review-invoice-item", &key, "btn small primary"),
             button("Skip item", "skip-invoice-item", &key, "btn small"));
     }
@@ -110,7 +110,7 @@ fn receiving(state: &State) -> String {
     invoice_review(state) + &format!(r#"<div class="split">{}<div>{}</div></div>"#, catalog(state, false), block("Purchase items", "", &(positions + &form)))
 }
 fn account(state: &State) -> String {
-    let signout = format!(r#"<div class="item-row"><div><strong>{}</strong><small>{}</small></div>{}</div>"#,
+    let signout = format!(r#"<div class="item-row"><div data-literal><strong>{}</strong><small>{}</small></div>{}</div>"#,
         val(&state.user, "name"), val(&state.user, "email"), button("Sign out", "logout", "", "btn"));
     let password = form("password", "", &password_fields(), "Save password");
     let profile = if state.available("receipt-settings") { signout + &route_button("Receipt settings", "receipt-settings", "btn") } else { signout };

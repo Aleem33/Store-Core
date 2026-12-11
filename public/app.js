@@ -1,5 +1,5 @@
-import initialize, { run } from './wasm/store_core.js?v=13';
-import { localize, savedLanguage, translate } from './locale.js?v=1';
+import initialize, { run } from './wasm/store_core.js?v=14';
+import { localize, savedLanguage, translate } from './locale.js?v=2';
 import './print-menu.js?v=1';
 
 let language = savedLanguage();
@@ -252,7 +252,7 @@ window.StoreCore = {
 };
 
 try {
-  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=13', window.location.origin) });
+  await initialize({ module_or_path: new URL('/runtime/store_core_bg.wasm?v=14', window.location.origin) });
   run();
 } catch (error) {
   console.error(error);

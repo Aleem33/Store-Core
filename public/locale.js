@@ -1,4 +1,4 @@
-import urdu from './urdu.js?v=1';
+import urdu from './urdu.js?v=2';
 
 const labelsByCase = new Map(Object.entries(urdu).filter(([source]) => !source.includes('{}'))
   .map(([source, target]) => [source.toLowerCase(), target]));
@@ -55,7 +55,7 @@ function localizeValue(owner, key, current, language) {
 export function localize(root, language) {
   const updateText = node => {
     const parent = node.parentElement;
-    if (!parent || parent.closest(preserve) || !node.data.trim()) return;
+    if (!parent || parent.tagName === 'TEXTAREA' || parent.closest(preserve) || !node.data.trim()) return;
     if (parent.tagName === 'OPTION' && /^[a-f0-9-]{36}$/i.test(parent.value)) return;
     const value = localizeValue(node, 'text', node.data, language);
     if (value !== node.data) node.data = value;

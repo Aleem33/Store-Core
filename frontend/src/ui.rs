@@ -105,8 +105,14 @@ pub(crate) fn password_fields() -> String {
 fn role_label(role: &str) -> &str {
     match role { "platform" => "Platform administration", "owner" => "Store owner", _ => "Staff workspace" }
 }
+fn store_display(state: &State, platform: &str) -> String {
+    if state.role() == "platform" { return platform.into(); }
+    let name = val(&state.user, "store_name");
+    if state.user["demo_store"] == true { name }
+    else { format!(r#"<bdi data-literal>{}</bdi>"#, name) }
+}
 fn sidebar(state: &State) -> String {
-    let who = if state.role() == "platform" { "Platform admin".into() } else { val(&state.user, "store_name") };
+    let who = store_display(state, "Platform admin");
     let mut sections = String::new();
     for (label, routes) in [
         ("WORKSPACE", &["overview", "pos", "sales", "sale-returns", "purchases", "purchase-returns", "quotations"][..]),
@@ -179,7 +185,7 @@ pub(crate) fn render(state: &State) -> String {
     } else if state.loading && state.data.is_null() {
         r#"<div class="panel load" aria-busy="true">Loading…</div>"#.into()
     } else { modules::view(state) };
-    let store = if state.role() == "platform" { "Platform administration".into() } else { val(&state.user, "store_name") };
+    let store = store_display(state, "Platform administration");
     format!(r#"<div class="workspace">{}
       <div class="shell"><header class="topbar"><div class="mobile-mark">{}</div><div class="crumb">{}</div><div class="top-meta"><span>{}</span>{}{}<span class="avatar" aria-hidden="true">{}</span></div></header>
       <div class="content"><div class="page-head"><div><h1>{}</h1><p>{}</p></div><div class="page-actions">{}</div></div>{}{}</div></div>{}</div>"#,

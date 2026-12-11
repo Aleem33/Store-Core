@@ -1,4 +1,4 @@
-import { localize, savedLanguage, translate } from './locale.js?v=1';
+import { localize, savedLanguage, translate } from './locale.js?v=2';
 
 const language = savedLanguage();
 document.documentElement.lang = language;
